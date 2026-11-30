@@ -325,12 +325,19 @@ export function PortalRequestMailPage() {
                 <p className="portal-request-mail__empty-hint" style={{ maxWidth: "520px", margin: "0 auto 20px" }}>
                   {vettedRequests.length > 0 && pendingRequests.length === 0
                     ? "Your shipment request has been vetted by our warehouse and is being prepared for dispatch."
-                    : "These packages are currently in \"Ready to ship\" status waiting for warehouse review. If you need to change your shipping method or re-request them, you can cancel the pending request below to return them to storage."}
+                    : pendingRequests.length === 0
+                      ? "These packages are marked as Ready to ship without an active pending request. Contact support if they need to be returned to storage."
+                      : "These packages are currently in \"Ready to ship\" status waiting for warehouse review. If you need to change your shipping method or re-request them, you can cancel the pending request below to return them to storage."}
                 </p>
                 <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
                   <Link href="/customer/waiting_to_be_released" className="portal-packages__btn-secondary">
                     View shipment requests
                   </Link>
+                  {pendingRequests.length === 0 && vettedRequests.length === 0 && (
+                    <Link href="/customer/inbox" className="portal-packages__btn-primary">
+                      Message support
+                    </Link>
+                  )}
                   {pendingRequests.map((req) => (
                     <button
                       key={req.id}

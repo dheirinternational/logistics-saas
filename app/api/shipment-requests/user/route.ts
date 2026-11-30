@@ -1,3 +1,6 @@
+export const dynamic = "force-dynamic"
+export const revalidate = 0
+
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
 import { NextResponse } from "next/server"
@@ -9,23 +12,31 @@ export async function GET(){
         if(!session){
             return NextResponse.json({
                 success: false,
-                messgae: "Unauthorized"
+                message: "Unauthorized"
             }, {status: 401})
         }
 
         const res = await pool.query(`
             SELECT * FROM shipment_requests
                 WHERE user_id = $1
+            ORDER BY id DESC
         `, [session.user_id])
 
-        return NextResponse.json({
-            success: true,
-            data: res.rows
-        })
+        return NextResponse.json(
+            {
+                success: true,
+                data: res.rows
+            },
+            {
+                headers: {
+                    "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+                },
+            }
+        )
 
     }
     catch(err){
-        console.error("Error Creating Shipment Requests", err)
+        console.error("Error Fetching Shipment Requests", err)
         return NextResponse.json({
             success: false,
             message: "Something went wrong"

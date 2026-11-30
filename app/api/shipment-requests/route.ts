@@ -1,27 +1,40 @@
+export const dynamic = "force-dynamic"
+export const revalidate = 0
+
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
 import { notifyTelegramShipmentRequest } from "@/lib/notifications/telegram"
 import { isAdminOrStaff } from "@/lib/rbac/permissions"
 import { parseShipmentPackageIds } from "@/lib/shipments/syncShipmentPackages"
 import { NextRequest, NextResponse } from "next/server"
+import type { PoolClient } from "pg"
 import { Resend } from "resend"
 
 const resend = new Resend(process.env.RESEND_API_KEY)
 
 export async function POST(req: NextRequest){
+    let client: PoolClient | null = null
     try{
         const session = await getSession()
         
         if(!session){
             return NextResponse.json({
                 success: false,
-                messgae: "Unauthorized"
+                message: "Unauthorized"
             }, {status: 401})
         }
 
         const body = await req.json()
 
         const {customer_code, package_ids, channel, wrapping, payment_time, customer_note, packaging, total_weight, total_weight_unit, admin_created_for_user_id} = body
+
+        const normalizedPkgIds = Array.from(new Set(parseShipmentPackageIds(package_ids)))
+        if (normalizedPkgIds.length === 0) {
+            return NextResponse.json(
+                { success: false, message: "At least one stored package must be selected." },
+                { status: 400 }
+            )
+        }
 
         const effectivePaymentTime =
             channel === "air" || channel === "express" ? "pay_before_shipment" : payment_time
@@ -32,12 +45,83 @@ export async function POST(req: NextRequest){
             return NextResponse.json({ success: false, message: "Invalid weight unit" }, { status: 400 })
         }
 
-        let user_id = session.user_id
-        if (session.role === "admin" && admin_created_for_user_id) {
-            user_id = Number(admin_created_for_user_id)
+        const isAdmin = isAdminOrStaff(session)
+        let user_id = Number(session.user_id)
+        if (isAdmin && admin_created_for_user_id) {
+            const targetUid = Number(admin_created_for_user_id)
+            if (Number.isFinite(targetUid) && targetUid > 0) {
+                user_id = targetUid
+            }
         }
 
-        const res = await pool.query(`
+        client = await pool.connect()
+        await client.query("BEGIN")
+
+        const pkgCheckRes = await client.query<{ id: string; user_id: number; status: string }>(
+            `
+            SELECT id, user_id, status
+            FROM packages
+            WHERE id = ANY($1::bigint[])
+            FOR UPDATE
+            `,
+            [normalizedPkgIds]
+        )
+
+        if (pkgCheckRes.rows.length !== normalizedPkgIds.length) {
+            await client.query("ROLLBACK")
+            client.release()
+            client = null
+            return NextResponse.json(
+                { success: false, message: "One or more selected packages could not be found." },
+                { status: 404 }
+            )
+        }
+
+        const foreignPkg = pkgCheckRes.rows.find((row) => Number(row.user_id) !== user_id)
+        if (foreignPkg) {
+            await client.query("ROLLBACK")
+            client.release()
+            client = null
+            return NextResponse.json(
+                { success: false, message: "Forbidden: one or more packages belong to another account." },
+                { status: 403 }
+            )
+        }
+
+        const unavailablePkg = pkgCheckRes.rows.find((row) => row.status !== "stored")
+        if (unavailablePkg) {
+            await client.query("ROLLBACK")
+            client.release()
+            client = null
+            return NextResponse.json(
+                { success: false, message: "One or more selected packages are already requested or shipped." },
+                { status: 409 }
+            )
+        }
+
+        const existingReqRes = await client.query(
+            `
+            SELECT id
+            FROM shipment_requests
+            WHERE status IN ('pending', 'vetted')
+              AND package_ids && $1::bigint[]
+            LIMIT 1
+            FOR UPDATE
+            `,
+            [normalizedPkgIds]
+        )
+
+        if (existingReqRes.rows.length > 0) {
+            await client.query("ROLLBACK")
+            client.release()
+            client = null
+            return NextResponse.json(
+                { success: false, message: "A shipment request already exists for one or more selected packages." },
+                { status: 409 }
+            )
+        }
+
+        const res = await client.query(`
             INSERT INTO shipment_requests (
                 user_id,
                 customer_code,
@@ -50,19 +134,34 @@ export async function POST(req: NextRequest){
                 total_weight_unit
             )
             VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9
+                $1, $2, $3::bigint[], $4, $5, $6, $7, $8, $9
             )
             RETURNING *     
-        `, [user_id, customer_code, package_ids, channel, effectivePaymentTime, customer_note, packaging, total_weight ?? null, unit])
+        `, [user_id, customer_code, normalizedPkgIds, channel, effectivePaymentTime, customer_note, packaging, total_weight ?? null, unit])
 
-        const normalizedPkgIds = parseShipmentPackageIds(package_ids)
-
-        await pool.query(`
+        const updateRes = await client.query(`
             UPDATE packages
                 SET status = 'requested_for'
                 WHERE id = ANY($1::bigint[])
-                  AND status NOT IN ('assigned_to_shipment', 'delivered')
-        `, [normalizedPkgIds])
+                  AND user_id = $2
+                  AND status = 'stored'
+        `, [normalizedPkgIds, user_id])
+
+        if (updateRes.rowCount !== normalizedPkgIds.length) {
+            await client.query("ROLLBACK")
+            client.release()
+            client = null
+            return NextResponse.json(
+                { success: false, message: "Package availability changed. Please refresh and try again." },
+                { status: 409 }
+            )
+        }
+
+        await client.query("COMMIT")
+        client.release()
+        client = null
+
+        const createdRequest = res.rows[0]
 
 
         const userRes = await pool.query(
@@ -74,10 +173,12 @@ export async function POST(req: NextRequest){
             [user_id]
         );
 
-        const userEmail = userRes.rows[0]?.email;
+        const userEmail = userRes.rows[0]?.email as string | undefined
+        const isSyntheticTest =
+            String(customer_code ?? "").startsWith("TEST-INV-") ||
+            Boolean(userEmail && userEmail.toLowerCase().endsWith(".invalid"))
 
-
-        if (userEmail) {
+        if (userEmail && !isSyntheticTest) {
             try {
                 await resend.emails.send({
                     from: "Logistics <no-reply@dheirinternational.com>",
@@ -106,7 +207,7 @@ export async function POST(req: NextRequest){
 
                                     <p>
                                         <strong>Packages Selected:</strong>
-                                        ${package_ids.length}
+                                        ${normalizedPkgIds.length}
                                     </p>
 
                                     <p>
@@ -153,21 +254,28 @@ export async function POST(req: NextRequest){
             }
         }
 
-        notifyTelegramShipmentRequest({
-            requestId: res.rows[0]?.id,
-            customerCode: customer_code,
-            channel,
-            packageCount: package_ids?.length || 1,
-            paymentTiming: effectivePaymentTime,
-        }).catch(() => undefined)
+        if (!isSyntheticTest) {
+            notifyTelegramShipmentRequest({
+                requestId: createdRequest?.id,
+                customerCode: customer_code,
+                channel,
+                packageCount: normalizedPkgIds.length,
+                paymentTiming: effectivePaymentTime,
+            }).catch(() => undefined)
+        }
 
         return NextResponse.json({
             success: true,
-            data: res.rows[0],
-            message: res.rows[0],
+            data: createdRequest,
+            message: createdRequest,
         })
     }
     catch(err){
+        if (client) {
+            await client.query("ROLLBACK").catch(() => undefined)
+            client.release()
+            client = null
+        }
         console.error("Error Creating Shipment Requests", err)
         return NextResponse.json({
             success: false,
@@ -219,10 +327,17 @@ export async function GET(){
             ORDER BY sr.id DESC
         `)
 
-        return NextResponse.json({
-            success: true,
-            data: res.rows
-        })
+        return NextResponse.json(
+            {
+                success: true,
+                data: res.rows
+            },
+            {
+                headers: {
+                    "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+                },
+            }
+        )
 
     }
     catch(err){

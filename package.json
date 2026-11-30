@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "audit:packages": "NODE_ENV=production PG_POOL_MAX=4 npx tsx --env-file=.env scripts/test_shipment_requests_invariants.ts --audit-only",
+    "test:invariants": "NODE_ENV=production PG_POOL_MAX=4 npx tsx --env-file=.env scripts/test_shipment_requests_invariants.ts"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",
