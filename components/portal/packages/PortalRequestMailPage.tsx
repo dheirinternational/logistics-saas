@@ -31,6 +31,7 @@ const PAYMENT_OPTIONS = [
 export function PortalRequestMailPage() {
   const [packages, setPackages] = useState<Package[]>([])
   const [pendingRequests, setPendingRequests] = useState<ShippingRequest[]>([])
+  const [vettedRequests, setVettedRequests] = useState<ShippingRequest[]>([])
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [search, setSearch] = useState("")
   const [shippingMethod, setShippingMethod] = useState<"air" | "sea" | "express">("air")
@@ -38,31 +39,36 @@ export function PortalRequestMailPage() {
     "pay_before_shipment" | "pay_after_shipment"
   >("pay_before_shipment")
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
 
   const fetchPackages = async () => {
     setLoading(true)
+    setLoadError(false)
     try {
       const [pkgRes, reqRes] = await Promise.all([
-        fetch("/api/packages/user", { credentials: "include" }),
-        fetch("/api/shipment-requests/user", { credentials: "include" }),
+        fetch("/api/packages/user", { credentials: "include", cache: "no-store" }),
+        fetch("/api/shipment-requests/user", { credentials: "include", cache: "no-store" }),
       ])
       const pkgResult = await pkgRes.json()
       const reqResult = await reqRes.json()
 
       if (!pkgRes.ok) {
-        toast.error(pkgResult.message)
+        setLoadError(true)
+        toast.error(pkgResult.message || "Could not load packages")
         return
       }
 
       setPackages(pkgResult.data ?? [])
       if (reqRes.ok && Array.isArray(reqResult.data)) {
         setPendingRequests(reqResult.data.filter((r: ShippingRequest) => r.status === "pending"))
+        setVettedRequests(reqResult.data.filter((r: ShippingRequest) => r.status === "vetted"))
       }
       setSelectedIds(new Set())
     } catch (err) {
       console.error(err)
+      setLoadError(true)
       toast.error("Could not load packages")
     } finally {
       setLoading(false)
@@ -73,24 +79,27 @@ export function PortalRequestMailPage() {
     fetchPackages()
   }, [])
 
+  const allStoredPackages = useMemo(
+    () => packages.filter((p) => p.status === "stored"),
+    [packages],
+  )
+
   const storedPackages = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return packages
-      .filter((p) => p.status === "stored")
-      .filter(
-        (p) =>
-          !q ||
-          p.incoming_package_id.toLowerCase().includes(q) ||
-          p.package_name.toLowerCase().includes(q),
-      )
-  }, [packages, search])
+    if (!q) return allStoredPackages
+    return allStoredPackages.filter(
+      (p) =>
+        (p.incoming_package_id ?? "").toLowerCase().includes(q) ||
+        (p.package_name ?? "").toLowerCase().includes(q),
+    )
+  }, [allStoredPackages, search])
 
   const pendingPackages = useMemo(() => {
     return packages.filter((p) => p.status === "requested_for")
   }, [packages])
 
   const selectedPackages = useMemo(
-    () => packages.filter((p) => selectedIds.has(p.id)),
+    () => packages.filter((p) => p.status === "stored" && selectedIds.has(Number(p.id))),
     [packages, selectedIds],
   )
 
@@ -276,13 +285,47 @@ export function PortalRequestMailPage() {
           </div>
         ) : storedPackages.length === 0 ? (
           <div className="portal-packages__empty" style={{ padding: "32px 16px" }}>
-            {pendingPackages.length > 0 ? (
+            {loadError ? (
+              <>
+                <p style={{ fontWeight: 600, fontSize: "15px", color: "var(--color-dheir-ink)", margin: "0 0 8px" }}>
+                  Could not load your packages.
+                </p>
+                <p className="portal-request-mail__empty-hint" style={{ maxWidth: "460px", margin: "0 auto 16px" }}>
+                  Please check your connection and try again.
+                </p>
+                <button
+                  type="button"
+                  onClick={fetchPackages}
+                  className="portal-packages__btn-primary"
+                >
+                  Retry
+                </button>
+              </>
+            ) : allStoredPackages.length > 0 ? (
+              <>
+                <p style={{ fontWeight: 600, fontSize: "15px", color: "var(--color-dheir-ink)", margin: "0 0 8px" }}>
+                  No stored packages match &ldquo;{search.trim()}&rdquo;.
+                </p>
+                <p className="portal-request-mail__empty-hint" style={{ maxWidth: "480px", margin: "0 auto 16px" }}>
+                  You have {allStoredPackages.length} stored package(s) ready in the warehouse. Clear your search filter to view and select them.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  className="portal-packages__btn-primary"
+                >
+                  Clear search
+                </button>
+              </>
+            ) : pendingPackages.length > 0 ? (
               <>
                 <p style={{ fontWeight: 600, fontSize: "15px", color: "var(--color-dheir-ink)", margin: "0 0 8px" }}>
                   You have {pendingPackages.length} package(s) already requested for shipment.
                 </p>
                 <p className="portal-request-mail__empty-hint" style={{ maxWidth: "520px", margin: "0 auto 20px" }}>
-                  These packages are currently in &quot;Ready to ship&quot; status waiting for warehouse review. If you need to change your shipping method or re-request them, you can cancel the pending request below to return them to storage.
+                  {vettedRequests.length > 0 && pendingRequests.length === 0
+                    ? "Your shipment request has been vetted by our warehouse and is being prepared for dispatch."
+                    : "These packages are currently in \"Ready to ship\" status waiting for warehouse review. If you need to change your shipping method or re-request them, you can cancel the pending request below to return them to storage."}
                 </p>
                 <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
                   <Link href="/customer/waiting_to_be_released" className="portal-packages__btn-secondary">
@@ -314,14 +357,17 @@ export function PortalRequestMailPage() {
             )}
           </div>
         ) : (
-          storedPackages.map((packag) => (
-            <PortalRequestMailPackageRow
-              key={packag.id}
-              packag={packag}
-              selected={selectedIds.has(packag.id)}
-              onToggle={() => togglePackage(packag.id)}
-            />
-          ))
+          storedPackages.map((packag) => {
+            const pkgId = Number(packag.id)
+            return (
+              <PortalRequestMailPackageRow
+                key={packag.id}
+                packag={packag}
+                selected={selectedIds.has(pkgId)}
+                onToggle={() => togglePackage(pkgId)}
+              />
+            )
+          })
         )}
       </section>
 
@@ -329,10 +375,17 @@ export function PortalRequestMailPage() {
         type="button"
         className="portal-packages__btn-primary portal-packages__btn-primary--block"
         style={selectedPackages.length === 0 ? { opacity: 0.65 } : undefined}
-        disabled={submitting}
+        disabled={loading || submitting}
         onClick={() => {
-          if (submitting) return
-          if (storedPackages.length === 0) {
+          if (loading || submitting) return
+          if (selectedPackages.length > 0) {
+            if ((shippingMethod === "air" || shippingMethod === "express") && shippingPayment === "pay_after_shipment") {
+              setShippingPayment("pay_before_shipment")
+            }
+            setConfirmOpen(true)
+            return
+          }
+          if (allStoredPackages.length === 0) {
             if (pendingPackages.length > 0) {
               toast.info("All your stored packages have already been submitted for shipment.")
             } else {
@@ -340,14 +393,11 @@ export function PortalRequestMailPage() {
             }
             return
           }
-          if (selectedPackages.length === 0) {
-            toast.error("Please click on at least one package in the list above to select it.")
+          if (storedPackages.length === 0) {
+            toast.info("No stored packages match your search filter. Clear search to select your package.")
             return
           }
-          if ((shippingMethod === "air" || shippingMethod === "express") && shippingPayment === "pay_after_shipment") {
-            setShippingPayment("pay_before_shipment")
-          }
-          setConfirmOpen(true)
+          toast.error("Please click on at least one package in the list above to select it.")
         }}
       >
         Request shipment

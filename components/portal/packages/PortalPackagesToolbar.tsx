@@ -1,7 +1,7 @@
 "use client"
 
 import { DHEIRSelect } from "@/components/ui/DHEIRSelect"
-import { IconSearch } from "@tabler/icons-react"
+import { IconSearch, IconX } from "@tabler/icons-react"
 
 type PortalPackagesToolbarProps = {
   search: string
@@ -27,12 +27,42 @@ export function PortalPackagesToolbar({
       <div className="portal-packages__search">
         <IconSearch size={18} stroke={1.5} className="portal-packages__search-icon" aria-hidden />
         <input
-          type="search"
+          type="text"
+          role="searchbox"
+          aria-label={searchPlaceholder}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="none"
+          spellCheck={false}
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder={searchPlaceholder}
           className="portal-packages__search-input"
+          style={search ? { paddingRight: "36px" } : undefined}
         />
+        {search ? (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => onSearchChange("")}
+            style={{
+              position: "absolute",
+              right: "10px",
+              top: "50%",
+              transform: "translateY(-50%)",
+              background: "transparent",
+              border: "none",
+              padding: "4px",
+              cursor: "pointer",
+              color: "var(--color-dheir-muted)",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <IconX size={16} stroke={1.75} aria-hidden />
+          </button>
+        ) : null}
       </div>
       {!hideStatusFilter && onStatusChange && statusOptions.length > 0 ? (
         <label className="portal-packages__filter-select">
