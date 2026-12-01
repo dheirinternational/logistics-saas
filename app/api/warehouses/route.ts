@@ -4,12 +4,6 @@ import { NextResponse } from "next/server"
 
 export async function GET() {
   try {
-    const session = await getSession()
-
-    if (!session) {
-      return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 })
-    }
-
     const res = await pool.query(`
       SELECT * FROM warehouses
       ORDER BY name ASC

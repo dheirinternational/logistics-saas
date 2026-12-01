@@ -19,4 +19,5 @@ export const LEGAL_LINKS = [
   { label: "Privacy Policy", href: "/legal/privacy" },
   { label: "Shipping & service conditions", href: "/legal/shipping" },
   { label: "Refund & payment rules", href: "/legal/refunds" },
+  { label: "Delete Account", href: "/legal/delete-account" },
 ] as const

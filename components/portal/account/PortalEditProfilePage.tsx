@@ -13,6 +13,7 @@ import {
 } from "@tabler/icons-react"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import {
   type ChangeEvent,
   type FormEvent,
@@ -395,6 +396,22 @@ export function PortalEditProfilePage() {
               "Change password"
             )}
           </button>
+        </div>
+      </section>
+
+      <section className="portal-account__card border-red-200 bg-red-50/40">
+        <h2 className="portal-account__card-title text-red-700">Delete Account</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Permanently remove your DHEIR customer account, saved addresses, push tokens,
+          and associated profile records.
+        </p>
+        <div className="portal-account__card-actions mt-4">
+          <Link
+            href="/legal/delete-account"
+            className="inline-flex items-center justify-center rounded-xl border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 no-underline hover:bg-red-50"
+          >
+            Proceed to Account Deletion
+          </Link>
         </div>
       </section>
     </div>

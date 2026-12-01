@@ -47,14 +47,6 @@ async function syncExchangeRatesIfNeeded() {
 
 export const GET = async () => {
   try {
-    const session = await getSession()
-    if (!session) {
-      return NextResponse.json({
-        success: false,
-        message: "Unauthorized",
-      }, { status: 401 })
-    }
-
     // Check and auto-sync if older than 7 days
     await syncExchangeRatesIfNeeded()
 

@@ -254,6 +254,28 @@ export async function deleteUserCascade(
   }
 
   await client.query(`DELETE FROM addresses WHERE user_id = $1`, [uid])
+  await optionalDelete(
+    client,
+    `DELETE FROM procurement_messages WHERE sender_id = $1 OR request_id IN (SELECT id FROM procurement_requests WHERE user_id = $1)`,
+    [uid]
+  )
+  await optionalDelete(client, `DELETE FROM procurement_requests WHERE user_id = $1`, [uid])
+  await optionalDelete(
+    client,
+    `DELETE FROM inbox_read_receipts WHERE user_id = $1 OR message_id IN (SELECT id FROM inbox_messages WHERE sender_id = $1 OR recipient_id = $1)`,
+    [uid]
+  )
+  await optionalDelete(
+    client,
+    `DELETE FROM inbox_messages WHERE (sender_id = $1 OR recipient_id = $1) AND parent_id IS NOT NULL`,
+    [uid]
+  )
+  await optionalDelete(
+    client,
+    `DELETE FROM inbox_messages WHERE sender_id = $1 OR recipient_id = $1`,
+    [uid]
+  )
+  await optionalDelete(client, `DELETE FROM user_push_tokens WHERE user_id = $1`, [uid])
   await optionalDelete(client, `DELETE FROM reviews WHERE user_id = $1`, [uid])
   await optionalDelete(client, `DELETE FROM notifications WHERE user_id = $1`, [uid])
   await optionalDelete(client, `DELETE FROM staff WHERE user_id = $1`, [uid])

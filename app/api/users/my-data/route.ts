@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/db/session";
+import type { DatabaseError, PoolClient } from "pg";
+import { clearSession, getSession } from "@/lib/db/session";
 import { pool } from "@/lib/db/db";
+import { verifyPassword } from "@/lib/db/password";
+import { deleteUserCascade, UserDeleteError } from "@/lib/db/deleteUserCascade";
 import { ensureCustomerCode } from "@/lib/customer/customerCode";
 
 export async function GET(){
@@ -90,5 +93,110 @@ export async function PUT(request: Request){
             success: false,
             message: "Something went wrong"
         }, {status: 500})
+    }
+}
+
+export async function DELETE(request: Request) {
+    let client: PoolClient | null = null;
+    let began = false;
+
+    try {
+        const session = await getSession();
+
+        if (!session) {
+            return NextResponse.json(
+                { success: false, message: "Unauthorized" },
+                { status: 401 }
+            );
+        }
+
+        if (session.role !== "customer") {
+            return NextResponse.json(
+                {
+                    success: false,
+                    message: "Staff and admin accounts must be removed by a Super Admin.",
+                },
+                { status: 403 }
+            );
+        }
+
+        const body = (await request.json().catch(() => ({}))) as { password?: unknown };
+        const password = typeof body.password === "string" ? body.password.trim() : "";
+
+        if (!password) {
+            return NextResponse.json(
+                { success: false, message: "Enter your password to confirm account deletion." },
+                { status: 400 }
+            );
+        }
+
+        const userRes = await pool.query<{
+            id: number;
+            password: string;
+            salt: string;
+        }>(
+            `SELECT id, password, salt FROM users WHERE id = $1 LIMIT 1`,
+            [session.user_id]
+        );
+
+        const account = userRes.rows[0];
+        if (!account) {
+            return NextResponse.json(
+                { success: false, message: "Account not found." },
+                { status: 404 }
+            );
+        }
+
+        const passwordMatches = await verifyPassword(password, account.salt, account.password);
+        if (!passwordMatches) {
+            return NextResponse.json(
+                { success: false, message: "Incorrect password. Please try again." },
+                { status: 401 }
+            );
+        }
+
+        client = await pool.connect();
+        await client.query("BEGIN");
+        began = true;
+
+        await deleteUserCascade(client, session.user_id);
+        await client.query("COMMIT");
+        began = false;
+
+        await clearSession().catch(() => undefined);
+
+        return NextResponse.json(
+            {
+                success: true,
+                message: "Your account and associated personal data have been permanently deleted.",
+            },
+            { status: 200 }
+        );
+    } catch (err) {
+        if (client && began) {
+            await client.query("ROLLBACK").catch(() => undefined);
+        }
+
+        if (err instanceof UserDeleteError) {
+            const status = err.message === "User not found" ? 404 : 400;
+            return NextResponse.json({ success: false, message: err.message }, { status });
+        }
+
+        const dbError = err as DatabaseError;
+        console.error("ERROR DELETING OWN ACCOUNT", {
+            code: dbError?.code,
+            constraint: dbError?.constraint,
+            message: dbError?.message,
+        });
+
+        return NextResponse.json(
+            {
+                success: false,
+                message: "Unable to delete your account right now. Please contact support@dheirinternational.com.",
+            },
+            { status: 500 }
+        );
+    } finally {
+        client?.release();
     }
 }

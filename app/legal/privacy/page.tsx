@@ -3,73 +3,60 @@ import type { Metadata } from "next"
 
 export const metadata: Metadata = {
   title: "Privacy Policy | DHEIR International",
-  description: "Privacy Policy for DHEIR International.",
+  description:
+    "Privacy Policy for DHEIR International website, DHI Customer mobile app, and DHI Admin workspace.",
 }
 
-const PRIVACY_TEXT = String.raw`Preamble & Scope
-D_HEIR International is a procurement and Logistics company specialising in sourcing and importing
-goods from China, For delivery to customers across Nigeria and other African countries. We are not
-manufacturers or producers of any goods we list or promote on our platforms.
-This Customer Procurement & Logistics Policy sets out the rules, obligations, and expectations governing
-every transaction between D_HEIR International and its customers. It covers the full order lifecycle — from
-enquiry and payment through to shipping, delivery, and post-delivery matters.
-By placing an order with D_HEIR International through any of our platforms — including our website,
-Instagram, WhatsApp, Telegram, or any other channel — customers confirm that they have read,
-understood, and accepted this policy in its entirety.
-Who This Policy Applies To
-This policy applies to all D_HEIR International customers, including customers based in Nigeria
-(our primary market) and customers located in other African countries including but not limited to
-Ghana, Kenya, South Africa, Cameroon, Senegal, Uganda, and other African Union member
-states. Where local regulations in a customer's country impose additional obligations, those
-obligations are the responsibility of the customer.
+const PRIVACY_TEXT = String.raw`1 Preamble & Scope
+DHEIR International ("DHEIR", "we", "us") provides China-to-Nigeria procurement, sourcing, air & sea freight forwarding, warehousing, package tracking, and delivery services through our website (https://www.dheirinternational.com) and mobile applications, including DHI Customer (com.dheirinternational.customer) and DHI Admin (com.dheirinternational.admin).
+This Privacy Policy explains what information we collect, why we collect it, how it is protected, with whom it is shared, and how you can access or permanently delete your account and personal data.
 
-8 Customer Obligations
-Every customer engaging with D_HEIR International agrees to the following obligations:
-8.1 Accurate Information
-• Provide accurate, complete, and up-to-date delivery addresses, phone numbers, and contact
-details at the time of order placement.
-• Any costs, delays, or losses arising from incorrect information provided by the customer are the
-customer's sole responsibility.
-8.2 Order Monitoring
-• Customers in pre-order groups must actively monitor the group for all updates, announcements,
-shipping fee notifications, and delivery information.
-• D_HEIR International is not responsible for missed communications where the customer has
-access to the relevant channel but fails to read or respond.
-8.3 Shipping Fee Payment
-• Shipping fees must be paid within seven (7) calendar days of notification. No extensions will be
-granted except by written approval from D_HEIR International management.
-• Non-payment within the deadline will result in the customer's item being resold with no refund
-issued.
-8.4 Compliance with Destination Country Laws
-• Customers in Nigeria and other African countries are responsible for ensuring that the products
-they order are legal to import and possess in their country of residence.
-• D_HEIR International will not be held responsible for goods seized, confiscated, or returned by
-customs authorities due to the customer ordering restricted or prohibited items.
+2 Information We Collect
+2.1 Account & Profile Details
+• Name, email address, phone number, password hash, customer warehouse code, and optional profile photo when you register or update your profile.
+2.2 Shipping, Package & Procurement Data
+• Delivery addresses in Nigeria, incoming parcel tracking numbers, item descriptions, quantities, weights, warehouse notes, and procurement or sourcing links/requests you submit.
+2.3 Photos & Camera Uploads
+• In DHI Customer, you may choose photos from your device gallery to upload a profile picture or proof of manual bank transfer payment. DHI Customer does not access your camera or microphone.
+• In DHI Admin, authorized staff may use the camera or photo library to scan parcel barcodes and record warehouse inspection images.
+2.4 Payments & Financial Records
+• Online card/bank payments are processed securely by Paystack. DHEIR stores transaction references, amounts, payment status, and manual bank transfer receipt submissions; we do not store full payment card numbers or CVV codes.
+2.5 Notifications & Technical Data
+• With your permission, DHI Customer and DHI Admin register an Expo / Firebase Cloud Messaging push notification token, device platform, and app version solely to send shipment status alerts, payment updates, announcements, and support replies.
 
-9 Dispute Resolution
-9.1 Internal Resolution
-• In the first instance, all disputes must be raised directly with D_HEIR International via our official
-communication channels (WhatsApp, email, or Telegram).
-• D_HEIR International will acknowledge all dispute notices within 2 business days and aim to
-provide a resolution or substantive response within 7 business days.
-9.2 Governing Law
-• This policy and any disputes arising from it are governed by the laws of the Federal Republic of
-Nigeria.
-• Both parties agree to submit to the jurisdiction of Nigerian courts for the resolution of any dispute
-that cannot be resolved amicably.
-• For customers outside Nigeria, this policy still applies in its entirety. Any legal proceedings will be
-conducted in Nigeria unless otherwise agreed in writing.
-9.3 Policy Amendments
-• D_HEIR International reserves the right to update or amend this policy at any time.
-• Customers will be notified of material changes via our platforms.
-• Continued engagement with D_HEIR International after a policy update constitutes acceptance of
-the revised terms.`
+3 How We Use Your Information
+• Create and authenticate your DHEIR International customer or authorized staff account.
+• Receive, identify, inspect, consolidate, clear through customs, and deliver your parcels from China to Nigeria.
+• Provide live shipment tracking, shipping fee quotes, invoices, and customer support messages.
+• Detect fraud, enforce security, comply with customs/tax laws, and improve service reliability.
+
+4 Service Providers & Data Sharing
+• We do not sell your personal information.
+• We share only necessary data with vetted infrastructure providers powering our service: Supabase / PostgreSQL (database & file storage), Cloudinary (media optimization), Paystack (payment processing), Resend (transactional verification and password reset emails), and Expo / Google Firebase Cloud Messaging (delivery of mobile push notifications).
+• Shipping identifiers may be shared with customs brokers and local courier dispatch partners solely to fulfill delivery.
+
+5 Data Security & Retention
+• All API and web traffic uses HTTPS/TLS encryption in transit. Passwords are salted and hashed using cryptographic scrypt key derivation.
+• We retain your account and shipping data only for as long as your account remains active or as required to resolve active shipments, financial audits, or legal obligations.
+
+6 Guest Mode Usage
+• Guests using DHI Customer without signing in can browse company announcements, public Guangzhou warehouse hub details, and shipping rate estimates without transmitting personal account credentials.
+
+7 Account Deletion & Your Rights
+• You may permanently delete your DHI Customer account and personal data at any time:
+• Inside the DHI Customer app: open Account -> Edit Profile -> Delete Account and confirm with your password.
+• On the web (even after uninstalling the app): visit https://www.dheirinternational.com/legal/delete-account to delete your account directly, or email support@dheirinternational.com.
+• Upon verified deletion, your profile, login credentials, sessions, push notification tokens, delivery addresses, packages, shipments, payment submissions, procurement requests, and support messages are permanently deleted from our active database.
+
+8 Governing Law & Contact
+• This Privacy Policy is governed by the laws of the Federal Republic of Nigeria.
+• If you have privacy questions, data requests, or complaints, contact us at support@dheirinternational.com or +234 816 727 8847.`
 
 export default function PrivacyPage() {
   return (
     <LegalDocument
       title="Privacy Policy"
-      subtitle="Policy text extracted from Customer Procurement & Logistics Policy (verbatim excerpts)"
+      subtitle="Effective 2026 | Applies to dheirinternational.com, DHI Customer, and DHI Admin"
       text={PRIVACY_TEXT}
     />
   )
