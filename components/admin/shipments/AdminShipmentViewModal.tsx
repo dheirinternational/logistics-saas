@@ -4,6 +4,11 @@ import { PortalPackageStatusBadge } from "@/components/portal/packages/PortalPac
 import { getShipmentStatusLabel, getShipmentStatusVariant } from "@/lib/portal/packageStatus"
 import { formatPaymentAmount } from "@/lib/portal/paymentDisplay"
 import {
+  computeAutomaticShipmentStatus,
+  normalizeDateString,
+  normalizeShipmentStatusValue,
+} from "@/lib/shipments/statusRules"
+import {
   formatShippingChannel,
   formatShippingQuantity,
   getShippingQuantityFieldLabel,
@@ -23,6 +28,8 @@ import Image from "next/image"
 
 const SHIPMENT_STATUSES: ShipmentStatus[] = [
   "pending_payment",
+  "ready_to_load",
+  "loading",
   "processing",
   "shipped",
   "in_transit",
@@ -51,6 +58,9 @@ export function AdminShipmentViewModal() {
   const [totalWeightUnit, setTotalWeightUnit] = useState<"kg" | "cbm">("kg")
   const [paymentTime, setPaymentTime] = useState<"before" | "after">("before")
   const [paidFor, setPaidFor] = useState(false)
+  const [loadingDate, setLoadingDate] = useState("")
+  const [expectedArrivalDate, setExpectedArrivalDate] = useState("")
+  const [autoStatus, setAutoStatus] = useState(true)
   const [status, setStatus] = useState<ShipmentStatus | "">("")
   const [shipmentNote, setShipmentNote] = useState("")
   const [adminReply, setAdminReply] = useState("")
@@ -95,7 +105,18 @@ export function AdminShipmentViewModal() {
       setTotalWeightUnit(selectedShipment.total_weight_unit || (selectedShipment.channel === "sea" ? "cbm" : "kg"))
       setPaymentTime(selectedShipment.payment_time?.includes("after") ? "after" : "before")
       setPaidFor(Boolean(selectedShipment.paid_for))
-      setStatus(selectedShipment.status as ShipmentStatus)
+      setLoadingDate(
+        selectedShipment.effective_loading_date ||
+          normalizeDateString(selectedShipment.loading_date) ||
+          "",
+      )
+      setExpectedArrivalDate(
+        selectedShipment.effective_expected_arrival_date ||
+          normalizeDateString(selectedShipment.expected_arrival_date) ||
+          "",
+      )
+      setAutoStatus(selectedShipment.auto_status !== false)
+      setStatus(normalizeShipmentStatusValue(selectedShipment.status))
       setShipmentNote(selectedShipment.shipment_note || "")
       setAdminReply(selectedShipment.admin_reply || "")
 
@@ -130,6 +151,27 @@ export function AdminShipmentViewModal() {
     [channel],
   )
 
+  const recomputeIfAuto = (overrides: {
+    paidFor?: boolean
+    paymentTime?: "before" | "after"
+    channel?: string
+    loadingDate?: string
+    expectedArrivalDate?: string
+    autoStatus?: boolean
+  }) => {
+    const isAuto = overrides.autoStatus ?? autoStatus
+    if (!isAuto) return
+    const nextStatus = computeAutomaticShipmentStatus({
+      paidFor: overrides.paidFor ?? paidFor,
+      paymentTime: overrides.paymentTime ?? paymentTime,
+      channel: overrides.channel ?? channel,
+      loadingDate: (overrides.loadingDate ?? loadingDate) || null,
+      expectedArrivalDate: (overrides.expectedArrivalDate ?? expectedArrivalDate) || null,
+      currentStatus: "",
+    })
+    setStatus(nextStatus)
+  }
+
   const handleSaveChanges = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedShipment) return
@@ -150,6 +192,9 @@ export function AdminShipmentViewModal() {
           total_weight_unit: totalWeightUnit,
           payment_time: paymentTime,
           paid_for: paidFor,
+          loading_date: loadingDate || null,
+          expected_arrival_date: expectedArrivalDate || null,
+          auto_status: autoStatus,
           status,
           shipment_note: shipmentNote,
           admin_reply: adminReply,
@@ -329,7 +374,11 @@ export function AdminShipmentViewModal() {
               <span className="portal-packages__field-label">Payment timing</span>
               <DHEIRSelect
                 value={paymentTime}
-                onChange={(e) => setPaymentTime(e.target.value as "before" | "after")}
+                onChange={(e) => {
+                  const nextTiming = e.target.value as "before" | "after"
+                  setPaymentTime(nextTiming)
+                  recomputeIfAuto({ paymentTime: nextTiming })
+                }}
                 required
               >
                 <option value="before">Pay before shipment</option>
@@ -342,24 +391,89 @@ export function AdminShipmentViewModal() {
               <span className="portal-packages__field-label">Payment status</span>
               <DHEIRSelect
                 value={paidFor ? "true" : "false"}
-                onChange={(e) => setPaidFor(e.target.value === "true")}
+                onChange={(e) => {
+                  const nextPaid = e.target.value === "true"
+                  setPaidFor(nextPaid)
+                  recomputeIfAuto({ paidFor: nextPaid })
+                }}
                 required
               >
                 <option value="false">Pending</option>
                 <option value="true">Paid</option>
               </DHEIRSelect>
             </label>
+
+            {/* Loading Date */}
+            <label className="portal-packages__field">
+              <span className="portal-packages__field-label">Loading date (LD)</span>
+              <input
+                type="date"
+                className="dheir-input"
+                value={loadingDate}
+                onChange={(e) => {
+                  const nextLd = e.target.value
+                  setLoadingDate(nextLd)
+                  recomputeIfAuto({ loadingDate: nextLd })
+                }}
+              />
+            </label>
+
+            {/* Expected Arrival Date */}
+            <label className="portal-packages__field">
+              <span className="portal-packages__field-label">Expected arrival date (EDD)</span>
+              <input
+                type="date"
+                className="dheir-input"
+                value={expectedArrivalDate}
+                onChange={(e) => {
+                  const nextEdd = e.target.value
+                  setExpectedArrivalDate(nextEdd)
+                  recomputeIfAuto({ expectedArrivalDate: nextEdd })
+                }}
+              />
+            </label>
           </div>
 
-          {/* Update status select */}
+          {/* Update status select & auto mode */}
           <div className="portal-packages__field">
-            <label className="portal-packages__field-label" htmlFor="shipment-status">
-              Update status
-            </label>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
+              <label className="portal-packages__field-label" htmlFor="shipment-status" style={{ margin: 0 }}>
+                Update status
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "12px", fontWeight: 500, cursor: "pointer", color: "var(--color-dheir-ink)" }}>
+                <input
+                  type="checkbox"
+                  checked={autoStatus}
+                  onChange={(e) => {
+                    const checked = e.target.checked
+                    setAutoStatus(checked)
+                    if (checked) {
+                      recomputeIfAuto({ autoStatus: true })
+                    }
+                  }}
+                  disabled={isUpdating}
+                />
+                <span>Auto-update from payment & dates</span>
+              </label>
+            </div>
             <DHEIRSelect
               id="shipment-status"
               value={status}
-              onChange={(e) => setStatus(e.target.value as ShipmentStatus)}
+              onChange={(e) => {
+                const nextVal = e.target.value as ShipmentStatus
+                setStatus(nextVal)
+                const autoComputed = computeAutomaticShipmentStatus({
+                  paidFor,
+                  paymentTime,
+                  channel,
+                  loadingDate: loadingDate || null,
+                  expectedArrivalDate: expectedArrivalDate || null,
+                  currentStatus: "",
+                })
+                if (nextVal !== autoComputed) {
+                  setAutoStatus(false)
+                }
+              }}
               disabled={isUpdating}
             >
               {SHIPMENT_STATUSES.map((s) => (
@@ -368,6 +482,11 @@ export function AdminShipmentViewModal() {
                 </option>
               ))}
             </DHEIRSelect>
+            <p style={{ margin: "4px 0 0", fontSize: "11px", color: "var(--color-dheir-muted)" }}>
+              {autoStatus
+                ? "Automatic mode active: advances across Waiting for payment, Ready to load, Loading (on LD), In transit, and Arrived (on EDD). Picking Out for delivery or Delivered switches to manual control."
+                : "Manual status mode active: automatic date updates are paused for this shipment."}
+            </p>
           </div>
 
           {/* Customer Note (readonly) */}

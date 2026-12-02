@@ -2,6 +2,8 @@ import { pool } from "@/lib/db/db";
 import { getSession } from "@/lib/db/session";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { syncPackagesForShipmentStatus } from "@/lib/shipments/syncShipmentPackages";
+import { ensureShipmentAutoStatusColumn } from "@/lib/shipments/autoStatus";
+import { getShipmentStatusLabel } from "@/lib/portal/packageStatus";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 
@@ -31,13 +33,15 @@ export async function PUT(
         const body = await req.json();
         const { id } = await params;
 
+        await ensureShipmentAutoStatusColumn();
         const client = await pool.connect();
         let shipment: any;
         try {
             await client.query("BEGIN");
             const updateRes = await client.query(`
                 UPDATE shipments
-                SET status = $1
+                SET status = $1,
+                    auto_status = FALSE
                 WHERE id = $2
                 RETURNING *
             `, [body.status, id]);
@@ -69,12 +73,14 @@ export async function PUT(
 
         const userEmail = userRes.rows[0]?.email;
 
+        const friendlyStatus = getShipmentStatusLabel(shipment.status || body.status);
+
         // Send email
         if (userEmail) {
             resend.emails.send({
                 from: "Logistics <no-reply@dheirinternational.com>",
                 to: [userEmail],
-                subject: `Shipment Status Updated: ${body.status}`,
+                subject: `Shipment Status Updated: ${friendlyStatus}`,
                 html: `
                     <div style="font-family: Arial, sans-serif; line-height: 1.6;">
                         <h2>Shipment Status Updated</h2>
@@ -92,7 +98,7 @@ export async function PUT(
 
                         <p>
                             <strong>New Status:</strong>
-                            ${body.status}
+                            ${friendlyStatus}
                         </p>
 
                         <br />
@@ -109,8 +115,8 @@ export async function PUT(
 
         if (shipment?.user_id) {
             await sendPushToUsers([shipment.user_id], {
-                title: `Shipment Status: ${body.status}`,
-                body: `Tracking #${shipment.tracking_number} is now ${body.status}.`,
+                title: `Shipment Status: ${friendlyStatus}`,
+                body: `Tracking #${shipment.tracking_number} is now ${friendlyStatus}.`,
                 data: {
                     route: "/orders-shipped",
                     type: "shipment_status",

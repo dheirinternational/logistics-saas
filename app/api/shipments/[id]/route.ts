@@ -11,6 +11,14 @@ import {
 import { linkMediaAssetsToShipment } from "@/lib/media/mediaAssets"
 import { sendPushToUsers } from "@/lib/notifications/push"
 import { syncPackagesForShipmentStatus } from "@/lib/shipments/syncShipmentPackages"
+import {
+  computeAutomaticShipmentStatus,
+  ensureShipmentAutoStatusColumn,
+  MANUAL_TERMINAL_SHIPMENT_STATUSES,
+  normalizeDateString,
+  pickEffectiveExpectedArrivalDate,
+  pickEffectiveLoadingDate,
+} from "@/lib/shipments/autoStatus"
 import { NextResponse } from "next/server"
 
 export async function DELETE(
@@ -96,23 +104,142 @@ export async function PUT(
       payment_time,
       paid_for,
       status,
+      auto_status,
+      loading_date,
+      expected_arrival_date,
       shipment_note,
       admin_reply,
       media_asset_ids,
     } = body
 
+    await ensureShipmentAutoStatusColumn()
     const client = await pool.connect()
     try {
       await client.query("BEGIN")
 
-      // Fetch existing admin reply & user_id for notification logic
-      const existing = await client.query(
-        "SELECT admin_reply, tracking_number, user_id FROM shipments WHERE id = $1",
+      // Fetch existing shipment state for notification & automatic status logic
+      const existing = await client.query<{
+        admin_reply: string | null
+        tracking_number: string | null
+        user_id: number | null
+        status: string | null
+        auto_status: boolean | null
+        paid_for: boolean | null
+        payment_time: string | null
+        channel: string | null
+        loading_date_str: string | null
+        expected_arrival_date_str: string | null
+        air_gz_ld: string | null
+        air_hk_ld: string | null
+        sea_ld: string | null
+        air_gz_edd: string | null
+        air_hk_edd: string | null
+        sea_edd: string | null
+        today_lagos: string
+      }>(
+        `
+        SELECT
+          admin_reply,
+          tracking_number,
+          user_id,
+          status,
+          auto_status,
+          paid_for,
+          payment_time,
+          channel,
+          TO_CHAR(loading_date, 'YYYY-MM-DD') AS loading_date_str,
+          TO_CHAR(expected_arrival_date, 'YYYY-MM-DD') AS expected_arrival_date_str,
+          TO_CHAR(air_gz_loading_date, 'YYYY-MM-DD') AS air_gz_ld,
+          TO_CHAR(air_hk_loading_date, 'YYYY-MM-DD') AS air_hk_ld,
+          TO_CHAR(sea_loading_date, 'YYYY-MM-DD') AS sea_ld,
+          TO_CHAR(air_gz_expected_arrival_date, 'YYYY-MM-DD') AS air_gz_edd,
+          TO_CHAR(air_hk_expected_arrival_date, 'YYYY-MM-DD') AS air_hk_edd,
+          TO_CHAR(sea_expected_arrival_date, 'YYYY-MM-DD') AS sea_edd,
+          TO_CHAR(NOW() AT TIME ZONE 'Africa/Lagos', 'YYYY-MM-DD') AS today_lagos
+        FROM shipments
+        WHERE id = $1
+        FOR UPDATE
+        `,
         [shipmentId]
       )
-      const oldReply = existing.rows[0]?.admin_reply || ""
-      const trackingNo = existing.rows[0]?.tracking_number
-      const customerUserId = existing.rows[0]?.user_id
+      if (existing.rows.length === 0) {
+        await client.query("ROLLBACK")
+        return NextResponse.json({ success: false, message: "Shipment not found" }, { status: 404 })
+      }
+      const prev = existing.rows[0]
+      const oldReply = prev.admin_reply || ""
+      const trackingNo = prev.tracking_number
+      const customerUserId = prev.user_id
+
+      const hasLoadingDateField = loading_date !== undefined
+      const parsedLoadingDate = hasLoadingDateField ? normalizeDateString(loading_date) : null
+      const hasExpectedArrivalDateField = expected_arrival_date !== undefined
+      const parsedExpectedArrivalDate = hasExpectedArrivalDateField
+        ? normalizeDateString(expected_arrival_date)
+        : null
+
+      const nextPaidFor = paid_for !== undefined ? Boolean(paid_for) : Boolean(prev.paid_for)
+      const nextPaymentTime = payment_time || prev.payment_time
+      const nextChannel = channel || prev.channel
+
+      const effectiveLoadingDate = hasLoadingDateField
+        ? parsedLoadingDate
+        : pickEffectiveLoadingDate({
+            loading_date: prev.loading_date_str,
+            air_gz_loading_date: prev.air_gz_ld,
+            air_hk_loading_date: prev.air_hk_ld,
+            sea_loading_date: prev.sea_ld,
+          })
+      const effectiveExpectedArrivalDate = hasExpectedArrivalDateField
+        ? parsedExpectedArrivalDate
+        : pickEffectiveExpectedArrivalDate({
+            expected_arrival_date: prev.expected_arrival_date_str,
+            air_gz_expected_arrival_date: prev.air_gz_edd,
+            air_hk_expected_arrival_date: prev.air_hk_edd,
+            sea_expected_arrival_date: prev.sea_edd,
+          })
+
+      const requestedStatus = typeof status === "string" && status.trim() ? status.trim() : null
+      const prevStatusNorm = String(prev.status ?? "").trim().toLowerCase()
+      const reqStatusNorm = requestedStatus ? requestedStatus.toLowerCase() : null
+      const statusChangedExplicitly = Boolean(reqStatusNorm && reqStatusNorm !== prevStatusNorm)
+      const isExplicitTerminalManual = Boolean(
+        reqStatusNorm &&
+          MANUAL_TERMINAL_SHIPMENT_STATUSES.has(reqStatusNorm) &&
+          statusChangedExplicitly
+      )
+
+      let nextAutoStatus =
+        typeof auto_status === "boolean" ? auto_status : prev.auto_status !== false
+
+      if (isExplicitTerminalManual) {
+        nextAutoStatus = false
+      } else if (typeof auto_status !== "boolean" && statusChangedExplicitly) {
+        nextAutoStatus = false
+      }
+
+      let resolvedStatus: string | null = requestedStatus
+      if (nextAutoStatus) {
+        const autoBaseStatus =
+          auto_status === true &&
+          statusChangedExplicitly &&
+          reqStatusNorm &&
+          !MANUAL_TERMINAL_SHIPMENT_STATUSES.has(reqStatusNorm)
+            ? reqStatusNorm
+            : prevStatusNorm
+
+        resolvedStatus = computeAutomaticShipmentStatus({
+          paidFor: nextPaidFor,
+          paymentTime: nextPaymentTime,
+          channel: nextChannel,
+          loadingDate: effectiveLoadingDate,
+          expectedArrivalDate: effectiveExpectedArrivalDate,
+          currentStatus: autoBaseStatus,
+          todayLagos: prev.today_lagos,
+        })
+      } else if (!resolvedStatus) {
+        resolvedStatus = prev.status
+      }
 
       const parsedOrigin = origin_warehouse_id ? Number(origin_warehouse_id) : null
       const parsedDest = destination_warehouse_id ? Number(destination_warehouse_id) : null
@@ -120,7 +247,7 @@ export async function PUT(
       const validDest = (parsedDest && Number.isFinite(parsedDest) && parsedDest >= 8) ? parsedDest : null
 
       // Update basic fields
-      const updatedRes = await client.query<{ status: string; package_ids: number[] | string | null }>(
+      const updatedRes = await client.query<{ status: string; auto_status: boolean; package_ids: number[] | string | null }>(
         `
         UPDATE shipments
         SET
@@ -136,9 +263,12 @@ export async function PUT(
           paid_for = COALESCE($10, paid_for),
           status = COALESCE($11, status),
           shipment_note = COALESCE($12, shipment_note),
-          admin_reply = COALESCE($13, admin_reply)
+          admin_reply = COALESCE($13, admin_reply),
+          auto_status = $15,
+          loading_date = CASE WHEN $16::boolean THEN $17::date ELSE loading_date END,
+          expected_arrival_date = CASE WHEN $18::boolean THEN $19::date ELSE expected_arrival_date END
         WHERE id = $14
-        RETURNING status, package_ids
+        RETURNING status, auto_status, package_ids
         `,
         [
           tracking_number || null,
@@ -151,12 +281,36 @@ export async function PUT(
           total_weight_unit || null,
           payment_time || null,
           paid_for !== undefined ? Boolean(paid_for) : null,
-          status || null,
+          resolvedStatus || null,
           shipment_note !== undefined ? shipment_note : null,
           admin_reply !== undefined ? admin_reply : null,
           shipmentId,
+          nextAutoStatus,
+          hasLoadingDateField,
+          parsedLoadingDate,
+          hasExpectedArrivalDateField,
+          parsedExpectedArrivalDate,
         ]
       )
+
+      if (!prev.paid_for && nextPaidFor) {
+        const trackingRefs = [trackingNo, tracking_number].filter(
+          (val): val is string => typeof val === "string" && Boolean(val.trim())
+        )
+        if (trackingRefs.length > 0) {
+          await client.query(
+            `
+            UPDATE payments
+            SET status = 'paid',
+                channel = COALESCE(channel, 'manual'),
+                paid_at = COALESCE(paid_at, NOW())
+            WHERE shipment_tracking_number = ANY($1::text[])
+              AND status IN ('pending', 'awaiting_confirmation')
+            `,
+            [trackingRefs]
+          )
+        }
+      }
 
       if (updatedRes.rows.length > 0) {
         await syncPackagesForShipmentStatus(
@@ -251,7 +405,11 @@ export async function PUT(
         })
       }
 
-      return NextResponse.json({ success: true, message: "Shipment updated successfully" })
+      return NextResponse.json({
+        success: true,
+        message: "Shipment updated successfully",
+        data: updatedRes.rows[0] ?? null,
+      })
     } catch (err) {
       await client.query("ROLLBACK")
       throw err

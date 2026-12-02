@@ -1,4 +1,5 @@
 import { pool } from "@/lib/db/db"
+import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 
 export type PortalTrackingFilter = "active" | "delivered" | "all"
 
@@ -146,6 +147,8 @@ export async function getPortalTrackingData(
   userId: number,
   filter: PortalTrackingFilter = "active",
 ): Promise<PortalTrackingData> {
+  await syncAutomaticShipmentStatuses()
+
   const statusClause =
     filter === "delivered"
       ? "AND s.status = 'delivered'"

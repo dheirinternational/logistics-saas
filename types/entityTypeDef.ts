@@ -48,6 +48,8 @@ export type Shipment = {
     total_pieces?: number
     loading_date?: string
     expected_arrival_date?: string
+    effective_loading_date?: string | null
+    effective_expected_arrival_date?: string | null
     air_gz_weight?: number
     air_gz_weight_unit?: "kg" | "cbm" | string
     air_gz_cost?: number
@@ -68,6 +70,7 @@ export type Shipment = {
     sea_expected_arrival_date?: string
     payment_time: "before" | "after"
     paid_for: boolean
+    auto_status?: boolean
     created_at: string
     user_id: number // FK -> Users(id)
     images?: ShipmentImage[]
@@ -176,6 +179,8 @@ export type ShippingRequest = {
     total_pieces?: number
     loading_date?: string
     expected_arrival_date?: string
+    effective_loading_date?: string | null
+    effective_expected_arrival_date?: string | null
     air_gz_weight?: number
     air_gz_weight_unit?: "kg" | "cbm" | string
     air_gz_cost?: number

@@ -1,4 +1,8 @@
 import type { PoolClient } from "pg"
+import {
+  computeAutomaticShipmentStatus,
+  ensureShipmentAutoStatusColumn,
+} from "@/lib/shipments/autoStatus"
 
 export async function fulfillShipmentPayment(
   client: PoolClient,
@@ -48,18 +52,77 @@ export async function fulfillShipmentPayment(
     [payment.transaction_ref, paymentChannel]
   )
 
-  await client.query(
+  await ensureShipmentAutoStatusColumn(client)
+
+  const shipRes = await client.query<{
+    id: number
+    status: string | null
+    auto_status: boolean | null
+    payment_time: string | null
+    channel: string | null
+    ld: string | null
+    edd: string | null
+    today_lagos: string
+  }>(
     `
-    UPDATE shipments
-    SET paid_for = true,
-        status = CASE
-          WHEN status IS NULL OR status IN ('pending', 'pending_payment') THEN 'processing'
-          ELSE status
-        END
+    SELECT
+      id,
+      status,
+      auto_status,
+      payment_time,
+      channel,
+      TO_CHAR(
+        COALESCE(loading_date, LEAST(air_gz_loading_date, air_hk_loading_date, sea_loading_date)),
+        'YYYY-MM-DD'
+      ) AS ld,
+      TO_CHAR(
+        COALESCE(expected_arrival_date, GREATEST(air_gz_expected_arrival_date, air_hk_expected_arrival_date, sea_expected_arrival_date)),
+        'YYYY-MM-DD'
+      ) AS edd,
+      TO_CHAR(NOW() AT TIME ZONE 'Africa/Lagos', 'YYYY-MM-DD') AS today_lagos
+    FROM shipments
     WHERE tracking_number = $1
+    FOR UPDATE
     `,
-    [payment.shipment_tracking_number]
+    [payment.shipment_tracking_number],
   )
+
+  if ((shipRes.rowCount ?? 0) > 0) {
+    const ship = shipRes.rows[0]
+    const cur = String(ship.status ?? "").trim().toLowerCase()
+    const preserveManualStage =
+      cur === "shipped" || cur === "out_for_delivery" || cur === "delivered"
+    const shouldRecompute =
+      !preserveManualStage &&
+      (ship.auto_status !== false ||
+        !cur ||
+        cur === "pending" ||
+        cur === "pending_payment" ||
+        cur === "waiting_for_payment" ||
+        cur === "processing")
+
+    const nextStatus = shouldRecompute
+      ? computeAutomaticShipmentStatus({
+          paidFor: true,
+          paymentTime: ship.payment_time,
+          channel: ship.channel,
+          loadingDate: ship.ld,
+          expectedArrivalDate: ship.edd,
+          currentStatus: ship.status,
+          todayLagos: ship.today_lagos,
+        })
+      : ship.status
+
+    await client.query(
+      `
+      UPDATE shipments
+      SET paid_for = true,
+          status = COALESCE($2, status)
+      WHERE id = $1
+      `,
+      [ship.id, nextStatus],
+    )
+  }
 
   return { ok: true }
 }

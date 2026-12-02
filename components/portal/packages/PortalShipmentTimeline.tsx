@@ -33,12 +33,16 @@ export function PortalShipmentTimeline({ shipment, defaultOpen = false }: Portal
   // Status rank mapping
   const statusRank: Record<string, number> = {
     "pending": 0,
+    "pending_payment": 0,
+    "waiting_for_payment": 0,
+    "ready_to_load": 1,
     "processing": 1,
-    "shipped": 2,
-    "in_transit": 3,
-    "arrived": 4,
-    "out_for_delivery": 5,
-    "delivered": 6
+    "loading": 2,
+    "shipped": 3,
+    "in_transit": 4,
+    "arrived": 5,
+    "out_for_delivery": 6,
+    "delivered": 7
   }
 
   const currentRank = statusRank[status] ?? 0
@@ -48,36 +52,42 @@ export function PortalShipmentTimeline({ shipment, defaultOpen = false }: Portal
   const milestones = [
     {
       minRank: 1,
-      text: "Consolidation complete & shipment registered",
-      subtext: "Package processed & prepared for dispatch at origin warehouse",
+      text: "Ready to load & shipment registered",
+      subtext: "Packages packed, verified & cleared for container loading",
       offsetMs: 0,
     },
     {
       minRank: 2,
+      text: "Loading at origin warehouse",
+      subtext: isSea ? "Cargo scheduled for sea container loading" : "Cargo scheduled for air freight loading",
+      offsetMs: 2 * 60 * 60 * 1000,
+    },
+    {
+      minRank: 3,
       text: "Shipment departed origin warehouse",
       subtext: isSea ? "Cargo dispatched to origin port" : "Cargo dispatched to origin airport",
       offsetMs: 4 * 60 * 60 * 1000,
     },
     {
-      minRank: 3,
+      minRank: 4,
       text: "In transit to destination",
       subtext: isSea ? "Shipment in maritime transit to Nigeria" : "Shipment in air transit to Nigeria",
       offsetMs: 24 * 60 * 60 * 1000,
     },
     {
-      minRank: 4,
+      minRank: 5,
       text: "Arrived destination port & under customs process",
       subtext: "Cargo arrived in Nigeria and undergoing customs clearance",
       offsetMs: 3 * 24 * 60 * 60 * 1000,
     },
     {
-      minRank: 5,
+      minRank: 6,
       text: "Arrived at Nigeria warehouse",
       subtext: "Shipment received at Lagos warehouse & prepared for final delivery",
       offsetMs: (3 * 24 + 12) * 60 * 60 * 1000,
     },
     {
-      minRank: 6,
+      minRank: 7,
       text: "Delivered & verified",
       subtext: "Shipment signed & received by customer",
       offsetMs: 4 * 24 * 60 * 60 * 1000,

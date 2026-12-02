@@ -2,6 +2,8 @@ import { pool } from "@/lib/db/db";
 import { getSession } from "@/lib/db/session";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { syncPackagesForShipmentStatus } from "@/lib/shipments/syncShipmentPackages";
+import { ensureShipmentAutoStatusColumn } from "@/lib/shipments/autoStatus";
+import { getShipmentStatusLabel } from "@/lib/portal/packageStatus";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 
@@ -37,12 +39,14 @@ export async function PUT(req: NextRequest){
         }
 
 
+        await ensureShipmentAutoStatusColumn();
         const client = await pool.connect();
         try {
             await client.query("BEGIN");
             const updateRes = await client.query(`
                 UPDATE shipments
-                    SET status = $1
+                    SET status = $1,
+                        auto_status = FALSE
                     WHERE id = $2
                 RETURNING status, package_ids
             `, [status, Number(id)]);
@@ -81,6 +85,8 @@ export async function PUT(req: NextRequest){
 
         const shipment = shipmentResult.rows[0];
 
+        const friendlyStatus = shipment?.status ? getShipmentStatusLabel(shipment.status) : status;
+
         if (shipment?.email) {
             await resend.emails.send({
                 from: "DHEIRLogistics <no-reply@dheirinternational.com>",
@@ -97,7 +103,7 @@ export async function PUT(req: NextRequest){
                         </p>
 
                         <strong style="font-size: 18px;">
-                            ${shipment.status}
+                            ${friendlyStatus}
                         </strong>
 
                         <p>
@@ -114,8 +120,8 @@ export async function PUT(req: NextRequest){
 
         if (shipment?.user_id) {
             await sendPushToUsers([shipment.user_id], {
-                title: `Shipment Status: ${shipment.status}`,
-                body: `Shipment #${shipment.tracking_number} has been updated to ${shipment.status}.`,
+                title: `Shipment Status: ${friendlyStatus}`,
+                body: `Shipment #${shipment.tracking_number} has been updated to ${friendlyStatus}.`,
                 data: {
                     route: "/orders-shipped",
                     type: "shipment_status",

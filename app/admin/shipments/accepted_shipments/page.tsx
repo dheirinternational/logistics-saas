@@ -15,7 +15,9 @@ import { DHEIRLoader } from "@/components/ui/DHEIRLoader"
 import { deleteSelectedRows, formatDeleteFailures } from "@/lib/admin/deleteSelected"
 import { matchesStatusFilter } from "@/lib/admin/tableFilters"
 import { toast } from "@/lib/ui/toast"
-import { IconChecks, IconInbox, IconPackage, IconPlane, IconTruck } from "@tabler/icons-react"
+import { PortalPackageStatusBadge } from "@/components/portal/packages/PortalPackageStatusBadge"
+import { getShipmentStatusLabel, getShipmentStatusVariant } from "@/lib/portal/packageStatus"
+import { IconChecks, IconClock, IconInbox, IconPackage, IconPlane, IconTruck } from "@tabler/icons-react"
 
 import { ShipmentBarcodeCell } from '@/components/admin/shipments/ShipmentBarcodeCell'
 
@@ -85,14 +87,12 @@ const Page: NextPage = () => {
             header: "Status",
             cell: ({ getValue }) => {
                 const status = getValue()
-                let className = "portal-packages__badge"
-                if (status === "processing") className = "portal-packages__badge portal-packages__badge--orange"
-                else if (status === "shipped") className = "portal-packages__badge portal-packages__badge--blue"
-                else if (status === "in_transit") className = "portal-packages__badge portal-packages__badge--blue"
-                else if (status === "arrived") className = "portal-packages__badge portal-packages__badge--green"
-                else if (status === "out_for_delivery") className = "portal-packages__badge portal-packages__badge--green"
-                else if (status === "delivered") className = "portal-packages__badge portal-packages__badge--green"
-                return <span className={className}>{status.replaceAll("_", " ")}</span>
+                return (
+                    <PortalPackageStatusBadge
+                        label={getShipmentStatusLabel(status)}
+                        variant={getShipmentStatusVariant(status)}
+                    />
+                )
             }
         }),
         columnHelper.accessor("payment_time", {
@@ -257,6 +257,9 @@ const Page: NextPage = () => {
         <>
           <div className="portal-home__stats" role="list" aria-label="Shipments status">
             {[
+              { key: "pending_payment", label: "Waiting for payment", Icon: IconClock },
+              { key: "ready_to_load", label: "Ready to load", Icon: IconPackage },
+              { key: "loading", label: "Loading", Icon: IconPackage },
               { key: "processing", label: "Processing", Icon: IconPackage },
               { key: "shipped", label: "Shipped", Icon: IconPlane },
               { key: "in_transit", label: "In transit", Icon: IconTruck },
@@ -285,7 +288,7 @@ const Page: NextPage = () => {
                   <span className="portal-home__stat-card-body">
                     <span className="portal-home__stat-card-label">{label}</span>
                     <span className="portal-home__stat-card-value">
-                      {shipments.filter((x) => x.status === key).length}
+                      {shipments.filter((x) => matchesStatusFilter(x.status, key)).length}
                     </span>
                   </span>
                 </button>

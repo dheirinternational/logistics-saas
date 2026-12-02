@@ -72,7 +72,10 @@ export function getIncomingStatusVariant(
 }
 
 const SHIPMENT_STATUS_LABELS: Record<string, string> = {
-  pending_payment: "Pending payment",
+  pending_payment: "Waiting for payment",
+  waiting_for_payment: "Waiting for payment",
+  ready_to_load: "Ready to load",
+  loading: "Loading",
   processing: "Processing",
   shipped: "Shipped",
   in_transit: "In transit",
@@ -83,6 +86,9 @@ const SHIPMENT_STATUS_LABELS: Record<string, string> = {
 
 const SHIPMENT_STATUS_VARIANTS: Record<string, PackageStatusChipVariant> = {
   pending_payment: "orange",
+  waiting_for_payment: "orange",
+  ready_to_load: "blue",
+  loading: "blue",
   processing: "orange",
   shipped: "blue",
   in_transit: "blue",

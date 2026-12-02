@@ -1,6 +1,7 @@
 import { dbQuery } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
 import { isAdminOrStaff } from "@/lib/rbac/permissions"
+import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 import { NextResponse } from "next/server"
 
 export async function GET() {
@@ -15,9 +16,14 @@ export async function GET() {
       return NextResponse.json({ message: "Forbidden", success: false }, { status: 403 })
     }
 
+    await syncAutomaticShipmentStatuses()
+
     const [shipmentsRes, packagesRes] = await Promise.all([
       dbQuery<{
         total_active: number
+        waiting_for_payment: number
+        ready_to_load: number
+        loading: number
         processing: number
         shipped: number
         in_transit: number
@@ -31,6 +37,9 @@ export async function GET() {
       }>(`
         SELECT
           COUNT(*) FILTER (WHERE status != 'delivered')::int AS total_active,
+          COUNT(*) FILTER (WHERE status IN ('pending_payment', 'waiting_for_payment'))::int AS waiting_for_payment,
+          COUNT(*) FILTER (WHERE status = 'ready_to_load')::int AS ready_to_load,
+          COUNT(*) FILTER (WHERE status = 'loading')::int AS loading,
           COUNT(*) FILTER (WHERE status = 'processing')::int AS processing,
           COUNT(*) FILTER (WHERE status = 'shipped')::int    AS shipped,
           COUNT(*) FILTER (WHERE status = 'in_transit')::int AS in_transit,
@@ -64,6 +73,9 @@ export async function GET() {
       message: "Active Shipment and Parcel Count successfully retrieved",
       data: {
         total_active_count: sRow.total_active,
+        waiting_for_payment: sRow.waiting_for_payment,
+        ready_to_load: sRow.ready_to_load,
+        loading: sRow.loading,
         processing: sRow.processing,
         shipped: sRow.shipped,
         in_transit: sRow.in_transit,

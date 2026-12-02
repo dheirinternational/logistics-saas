@@ -1,6 +1,7 @@
 import { pool } from "@/lib/db/db"
 import { ensureCustomerCode } from "@/lib/customer/customerCode"
 import { formatWarehouseCopyText } from "@/lib/portal/warehouseAddress"
+import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 
 export type PortalDashboardCounts = {
   waiting_to_be_stored: number
@@ -99,6 +100,8 @@ function warehouseLabel(
 export async function getPortalDashboardData(
   userId: number,
 ): Promise<PortalDashboardData> {
+  await syncAutomaticShipmentStatuses()
+
   const [userRes, countsRes, shipmentsRes, activityRes, warehouseRes] = await Promise.all([
     pool.query(
       `

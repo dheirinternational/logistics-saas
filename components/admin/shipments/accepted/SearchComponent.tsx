@@ -38,6 +38,9 @@ const SearchComponent = <T extends Record<string, InputSafe>>({
         select
         selectValues={[
           { name: "All statuses", value: "" },
+          { name: "Waiting for payment", value: "pending_payment" },
+          { name: "Ready to load", value: "ready_to_load" },
+          { name: "Loading", value: "loading" },
           { name: "Processing", value: "processing" },
           { name: "Shipped", value: "shipped" },
           { name: "In Transit", value: "in_transit" },

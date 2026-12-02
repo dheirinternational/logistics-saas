@@ -8,6 +8,14 @@ import { generateTrackingNumber } from "@/lib/generators/generateTrackingNumber"
 import { linkMediaAssetsToShipment } from "@/lib/media/mediaAssets";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { parseShipmentPackageIds } from "@/lib/shipments/syncShipmentPackages";
+import {
+    computeAutomaticShipmentStatus,
+    ensureShipmentAutoStatusColumn,
+    pickEffectiveExpectedArrivalDate,
+    pickEffectiveLoadingDate,
+    syncAutomaticShipmentStatuses,
+} from "@/lib/shipments/autoStatus";
+import { getShipmentStatusLabel } from "@/lib/portal/packageStatus";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
 
@@ -101,6 +109,28 @@ export async function POST(req: NextRequest) {
 
         const tracking_number = generateTrackingNumber();
 
+        const initialLoadingDate = pickEffectiveLoadingDate({
+            loading_date: data.loading_date,
+            air_gz_loading_date: data.air_gz_loading_date,
+            air_hk_loading_date: data.air_hk_loading_date,
+            sea_loading_date: data.sea_loading_date,
+        });
+        const initialExpectedArrivalDate = pickEffectiveExpectedArrivalDate({
+            expected_arrival_date: data.expected_arrival_date,
+            air_gz_expected_arrival_date: data.air_gz_expected_arrival_date,
+            air_hk_expected_arrival_date: data.air_hk_expected_arrival_date,
+            sea_expected_arrival_date: data.sea_expected_arrival_date,
+        });
+        const initialStatus = computeAutomaticShipmentStatus({
+            paidFor: false,
+            paymentTime: String(data.payment_time ?? ""),
+            channel: String(data.channel ?? ""),
+            loadingDate: initialLoadingDate,
+            expectedArrivalDate: initialExpectedArrivalDate,
+            currentStatus: null,
+        });
+
+        await ensureShipmentAutoStatusColumn();
         const client = await pool.connect();
         try {
         await client.query("BEGIN");
@@ -120,8 +150,8 @@ export async function POST(req: NextRequest) {
 
         const shipmentRes = await client.query(`
             INSERT INTO shipments
-            (tracking_number, customer_code, origin_warehouse_id, destination_warehouse_id, channel, total_cost, shipment_note, user_id, payment_time, package_ids, total_weight, total_weight_unit, total_pieces, loading_date, expected_arrival_date, admin_reply, air_gz_weight, air_gz_weight_unit, air_gz_cost, air_gz_pieces, air_gz_loading_date, air_gz_expected_arrival_date, air_hk_weight, air_hk_weight_unit, air_hk_cost, air_hk_pieces, air_hk_loading_date, air_hk_expected_arrival_date, sea_weight, sea_weight_unit, sea_cost, sea_pieces, sea_loading_date, sea_expected_arrival_date)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34)
+            (tracking_number, customer_code, origin_warehouse_id, destination_warehouse_id, channel, total_cost, shipment_note, user_id, payment_time, package_ids, total_weight, total_weight_unit, total_pieces, loading_date, expected_arrival_date, admin_reply, air_gz_weight, air_gz_weight_unit, air_gz_cost, air_gz_pieces, air_gz_loading_date, air_gz_expected_arrival_date, air_hk_weight, air_hk_weight_unit, air_hk_cost, air_hk_pieces, air_hk_loading_date, air_hk_expected_arrival_date, sea_weight, sea_weight_unit, sea_cost, sea_pieces, sea_loading_date, sea_expected_arrival_date, status, auto_status)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36)
             RETURNING *
         `, [
             tracking_number,
@@ -158,6 +188,8 @@ export async function POST(req: NextRequest) {
             data.sea_pieces,
             data.sea_loading_date,
             data.sea_expected_arrival_date,
+            initialStatus,
+            true,
         ]);
 
         const { id } = shipmentRes.rows[0]
@@ -261,13 +293,14 @@ export async function POST(req: NextRequest) {
         // Commit if everything works
         await client.query("COMMIT");
 
+        const initialStatusLabel = getShipmentStatusLabel(initialStatus);
         if (data.user_id) {
             const cleanReply = data.admin_reply?.trim() || "";
             await sendPushToUsers([data.user_id], {
                 title: `Shipment Created (${tracking_number})`,
                 body: cleanReply
                     ? cleanReply
-                    : `Your shipment ${tracking_number} has been created and is now being processed.`,
+                    : `Your shipment ${tracking_number} has been created (${initialStatusLabel}).`,
                 data: {
                     route: cleanReply ? "/notifications" : "/orders-shipped",
                     type: "shipment_created",
@@ -286,7 +319,7 @@ export async function POST(req: NextRequest) {
                     <div style="font-family: Arial, sans-serif; line-height: 1.6;">
                         <h2>Shipment Created Successfully</h2>
                         <p>Hello,</p>
-                        <p>Your shipment has been created and is now being processed.</p>
+                        <p>Your shipment has been created. Current status: <strong>${initialStatusLabel}</strong>.</p>
 
                         <p><strong>Tracking Number:</strong> ${tracking_number}</p>
                         <p><strong>Total Cost:</strong> ₦${data.price}</p>
@@ -346,8 +379,21 @@ export async function GET(){
             }, {status: 403})
         } 
 
+        await syncAutomaticShipmentStatuses()
+
         const res = await pool.query(`
-            SELECT * FROM shipments ORDER BY id DESC
+            SELECT
+              *,
+              TO_CHAR(
+                COALESCE(loading_date, LEAST(air_gz_loading_date, air_hk_loading_date, sea_loading_date)),
+                'YYYY-MM-DD'
+              ) AS effective_loading_date,
+              TO_CHAR(
+                COALESCE(expected_arrival_date, GREATEST(air_gz_expected_arrival_date, air_hk_expected_arrival_date, sea_expected_arrival_date)),
+                'YYYY-MM-DD'
+              ) AS effective_expected_arrival_date
+            FROM shipments
+            ORDER BY id DESC
         `)
 
         const shipmentIds = res.rows.map(r => Number(r.id))

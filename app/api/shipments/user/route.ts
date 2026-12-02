@@ -3,6 +3,7 @@ export const revalidate = 0
 
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 import { NextResponse } from "next/server"
 
 export async function GET(){
@@ -15,6 +16,8 @@ export async function GET(){
                 message: "Unauthorized"
             }, {status: 401})
         }
+
+        await syncAutomaticShipmentStatuses()
 
         const res = await pool.query(`
             SELECT 

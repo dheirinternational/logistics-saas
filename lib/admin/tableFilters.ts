@@ -7,7 +7,14 @@ export function matchesStatusFilter(
 ): boolean {
   const filter = filterStatus.trim().toLowerCase()
   if (!filter) return true
-  return String(rowStatus ?? "").toLowerCase() === filter
+  const status = String(rowStatus ?? "").trim().toLowerCase()
+  if (
+    (filter === "pending_payment" || filter === "waiting_for_payment") &&
+    (status === "pending_payment" || status === "waiting_for_payment")
+  ) {
+    return true
+  }
+  return status === filter
 }
 
 export function matchesWarehouseFilter(

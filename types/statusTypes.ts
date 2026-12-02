@@ -17,6 +17,9 @@ export type PaymentStatus =
 
 export type ShipmentStatus = 
     | "pending_payment"
+    | "waiting_for_payment"
+    | "ready_to_load"
+    | "loading"
     | "processing" 
     | "shipped" 
     | "in_transit" 
