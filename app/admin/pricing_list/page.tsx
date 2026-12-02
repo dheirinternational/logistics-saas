@@ -28,9 +28,15 @@ function formatDollarAmount(amount: number) {
 }
 
 type MoneyExchangeRate = {
+    id?: number | string,
     name: string,
     currency_one: number,
-    currency_two: number
+    currency_two: number,
+    is_manual?: boolean,
+}
+
+function getDollarRateRow(rows: MoneyExchangeRate[]): MoneyExchangeRate | undefined {
+    return rows.find((r) => r.name === "dollar_to_naira") ?? rows[0]
 }
 
 
@@ -43,11 +49,26 @@ export default function Page(){
     // selected values
     const [currency, setCurrency] = useState<"Naira" | "Dollar">("Dollar")
     const [currentSelectedCurrencyValue, setCurrentSelectedCurrencyValue] = useState(0)
+    const [manualRateInput, setManualRateInput] = useState("")
 
 
     // Loading States
     const [isFetchingMoneyExchangeRates, setIsFetchingMoneyExchangeRates] = useState(true)
     const [syncingRate, setSyncingRate] = useState(false)
+    const [savingRate, setSavingRate] = useState(false)
+
+    const applyUpdatedRates = (rows: MoneyExchangeRate[]) => {
+        setMoneyExhangeRate(rows)
+        const dollarRow = getDollarRateRow(rows)
+        if (dollarRow) {
+            setManualRateInput(String(dollarRow.currency_two))
+            setCurrentSelectedCurrencyValue((prev) =>
+                currency === "Naira"
+                    ? Number(dollarRow.currency_two)
+                    : prev || Number(dollarRow.currency_one),
+            )
+        }
+    }
 
     const handleSyncLiveRate = async () => {
         setSyncingRate(true)
@@ -60,7 +81,7 @@ export default function Page(){
             })
             const result = await res.json()
             if (!res.ok) throw new Error(result.message)
-            setMoneyExhangeRate(result.data)
+            applyUpdatedRates(result.data)
             toast.success("Live exchange rate synced from open API")
         } catch (err: any) {
             toast.error(err.message || "Could not sync exchange rate")
@@ -69,23 +90,53 @@ export default function Page(){
         }
     }
 
+    const handleSaveManualRate = async (e: React.FormEvent) => {
+        e.preventDefault()
+        const parsedRate = Number(manualRateInput)
+        if (!Number.isFinite(parsedRate) || parsedRate <= 0) {
+            toast.error("Please enter a valid exchange rate greater than 0")
+            return
+        }
+
+        setSavingRate(true)
+        try {
+            const res = await fetch("/api/money-exchange-rate", {
+                method: "POST",
+                credentials: "include",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ rate: parsedRate }),
+            })
+            const result = await res.json()
+            if (!res.ok) throw new Error(result.message || "Failed to update exchange rate")
+            applyUpdatedRates(result.data)
+            toast.success(`Dollar rate updated to ₦${Number(parsedRate.toFixed(2)).toLocaleString()}`)
+        } catch (err: any) {
+            toast.error(err.message || "Could not update exchange rate")
+        } finally {
+            setSavingRate(false)
+        }
+    }
+
 
     // Fetch Money exchange rates
     useEffect(() => {
         const fetchMoneyExchangeRates = async() => {
             try{
-                const res = await fetch(`/api/money-exchange-rate`)
+                const res = await fetch(`/api/money-exchange-rate`, { cache: "no-store" })
                 const result = await res.json()
 
                 if(!res.ok){
                     toast.error(result.message)
                     return
-                }   
+                }
 
-                console.log(result)
-
-                setMoneyExhangeRate(result.data)
-                setCurrentSelectedCurrencyValue(result.data[0].currency_one)
+                const rows: MoneyExchangeRate[] = Array.isArray(result.data) ? result.data : []
+                setMoneyExhangeRate(rows)
+                const dollarRow = getDollarRateRow(rows)
+                if (dollarRow) {
+                    setCurrentSelectedCurrencyValue(Number(dollarRow.currency_one))
+                    setManualRateInput(String(dollarRow.currency_two))
+                }
             }
             catch(err: any){
                 console.error(err.message, err)
@@ -99,7 +150,7 @@ export default function Page(){
         fetchMoneyExchangeRates()
     }, [])
 
-
+    const dollarRateRow = getDollarRateRow(moneyExchangeRate)
 
     return (
         <div className="portal-home">
@@ -121,9 +172,9 @@ export default function Page(){
                 <>
                     <section className="portal-home__panel" aria-label="Currency display">
                         <div className="portal-home__panel-head">
-        <div>
+                            <div>
                                 <h2 className="portal-home__section-title">Currency</h2>
-                                <p className="portal-home__section-sub">Display values in dollars or naira.</p>
+                                <p className="portal-home__section-sub">Display values in dollars or naira, or set a custom dollar rate.</p>
                             </div>
                         </div>
 
@@ -133,13 +184,13 @@ export default function Page(){
                                 className={`portal-home__btn ${
                                     currency === "Dollar" ? "portal-home__btn--primary" : "portal-home__btn--secondary"
                                 }`}
-                onClick={() => {
-                    setCurrency("Dollar")
-                    setCurrentSelectedCurrencyValue(moneyExchangeRate[0].currency_one)
-                }}
-                >
-                    Dollar
-                </button>
+                                onClick={() => {
+                                    setCurrency("Dollar")
+                                    if (dollarRateRow) setCurrentSelectedCurrencyValue(Number(dollarRateRow.currency_one))
+                                }}
+                            >
+                                Dollar
+                            </button>
                             <button
                                 type="button"
                                 className={`portal-home__btn ${
@@ -147,7 +198,7 @@ export default function Page(){
                                 }`}
                                 onClick={() => {
                                     setCurrency("Naira")
-                                    setCurrentSelectedCurrencyValue(moneyExchangeRate[0].currency_two)
+                                    if (dollarRateRow) setCurrentSelectedCurrencyValue(Number(dollarRateRow.currency_two))
                                 }}
                             >
                                 Naira
@@ -155,18 +206,62 @@ export default function Page(){
 
                             <button
                                 type="button"
-                                disabled={syncingRate}
+                                disabled={syncingRate || savingRate}
                                 className="portal-home__btn portal-home__btn--secondary"
                                 onClick={handleSyncLiveRate}
                             >
                                 {syncingRate ? "Syncing..." : "Sync live rate now"}
                             </button>
 
-                            {moneyExchangeRate[0]?.currency_two != null && (
+                            {dollarRateRow?.currency_two != null && (
                                 <span style={{ fontSize: "13px", color: "var(--color-dheir-muted)", marginLeft: "auto" }}>
-                                    Current rate: $1 = ₦{Number(moneyExchangeRate[0].currency_two).toLocaleString()}
+                                    Current rate: $1 = ₦{Number(dollarRateRow.currency_two).toLocaleString()}
+                                    {dollarRateRow.is_manual ? " (Manual)" : ""}
                                 </span>
                             )}
+
+                            <form
+                                onSubmit={handleSaveManualRate}
+                                style={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    gap: 10,
+                                    alignItems: "center",
+                                    width: "100%",
+                                    marginTop: 4,
+                                    padding: 12,
+                                    borderRadius: 12,
+                                    border: "1px solid var(--color-dheir-border)",
+                                    background: "var(--color-dheir-page)",
+                                }}
+                            >
+                                <label
+                                    htmlFor="admin-manual-dollar-rate"
+                                    style={{ fontSize: "13px", fontWeight: 600, color: "var(--color-dheir-ink)" }}
+                                >
+                                    Manual dollar rate ($1 = ₦)
+                                </label>
+                                <input
+                                    id="admin-manual-dollar-rate"
+                                    type="number"
+                                    step="0.01"
+                                    min="1"
+                                    inputMode="decimal"
+                                    className="dheir-input"
+                                    style={{ width: 150, maxWidth: "100%" }}
+                                    value={manualRateInput}
+                                    onChange={(e) => setManualRateInput(e.target.value)}
+                                    placeholder="e.g. 1500"
+                                    required
+                                />
+                                <button
+                                    type="submit"
+                                    disabled={savingRate || syncingRate}
+                                    className="portal-home__btn portal-home__btn--primary"
+                                >
+                                    {savingRate ? "Saving..." : "Save rate"}
+                                </button>
+                            </form>
 
                             <p className="portal-home__section-sub" style={{ margin: 0, maxWidth: 820 }}>
                                 <span style={{ color: "var(--color-dheir-red)", fontWeight: 600, marginRight: 8 }}>

@@ -41,10 +41,11 @@ export function PortalQuotePage() {
   const [loadingQuote, setLoadingQuote] = useState(false)
   const [loadingRates, setLoadingRates] = useState(true)
 
-  const nairaRate = rates[0]?.currency_two ?? 0
+  const dollarRateRow = rates.find((r) => r.name === "dollar_to_naira") ?? rates[0]
+  const nairaRate = dollarRateRow?.currency_two ?? 0
 
   useEffect(() => {
-    fetch("/api/money-exchange-rate")
+    fetch("/api/money-exchange-rate", { cache: "no-store" })
       .then((r) => r.json())
       .then((result) => {
         if (result.data) setRates(result.data)

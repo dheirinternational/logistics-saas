@@ -28,10 +28,10 @@ const PAYMENT_GATEWAY_FEE_RATE = 1.5
 export const generateAirShippingQuotation = async (itemCart: ItemCartType[]) => {
     
     try{
-        const res = await fetch(`/api/pricing_template/air`)
+        const res = await fetch(`/api/pricing_template/air`, { cache: "no-store" })
         const result = await res.json()
 
-        const moneyRatesRes = await fetch(`/api/money-exchange-rate`)
+        const moneyRatesRes = await fetch(`/api/money-exchange-rate`, { cache: "no-store" })
         const moneyRatesResult = await moneyRatesRes.json()
 
         if(!res.ok){
@@ -44,7 +44,9 @@ export const generateAirShippingQuotation = async (itemCart: ItemCartType[]) => 
             return
         }
 
-        const moneyRatesData: MoneyExchangeRate = moneyRatesResult.data[0]
+        const moneyRatesData: MoneyExchangeRate =
+            moneyRatesResult.data?.find((r: MoneyExchangeRate) => r.name === "dollar_to_naira") ??
+            moneyRatesResult.data[0]
 
 
         
