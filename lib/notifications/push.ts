@@ -175,8 +175,10 @@ async function sendToTokens(tokens: string[], payload: PushPayload): Promise<Pus
   let failed = 0
   const deadTokens: string[] = []
 
-  for (let i = 0; i < uniqueTokens.length; i += EXPO_BATCH_SIZE) {
-    const batch = uniqueTokens.slice(i, i + EXPO_BATCH_SIZE)
+  const dispatchBatch = async (
+    batch: string[],
+    allowSplitOnExperienceConflict: boolean,
+  ): Promise<void> => {
     const messages = batch.map((to) => ({
       to,
       title: cleanTitle,
@@ -197,9 +199,33 @@ async function sendToTokens(tokens: string[], payload: PushPayload): Promise<Pus
 
       if (!response.ok) {
         const errText = await response.text().catch(() => response.statusText)
+        // A user or broadcast can mix Customer and Admin app tokens; Expo requires one project per request.
+        if (allowSplitOnExperienceConflict && response.status === 400 && batch.length > 1) {
+          try {
+            const parsed = JSON.parse(errText) as {
+              errors?: Array<{ code?: string; details?: Record<string, string[]> }>
+            }
+            const conflict = parsed.errors?.find(
+              (e) => e.code === "PUSH_TOO_MANY_EXPERIENCE_IDS" && e.details,
+            )
+            if (conflict?.details) {
+              const groups = Object.values(conflict.details).filter(
+                (group) => Array.isArray(group) && group.length > 0,
+              )
+              if (groups.length > 1) {
+                for (const group of groups) {
+                  await dispatchBatch(group, false)
+                }
+                return
+              }
+            }
+          } catch {
+            // fall through to failure logging
+          }
+        }
         console.warn("Expo push API HTTP error:", response.status, errText)
         failed += batch.length
-        continue
+        return
       }
 
       const json = (await response.json().catch(() => null)) as {
@@ -228,6 +254,11 @@ async function sendToTokens(tokens: string[], payload: PushPayload): Promise<Pus
       console.warn("Expo push dispatch error:", err)
       failed += batch.length
     }
+  }
+
+  for (let i = 0; i < uniqueTokens.length; i += EXPO_BATCH_SIZE) {
+    const batch = uniqueTokens.slice(i, i + EXPO_BATCH_SIZE)
+    await dispatchBatch(batch, true)
   }
 
   const pruned = await pruneDeadTokens(deadTokens)
