@@ -2,6 +2,7 @@ import { pool } from "@/lib/db/db"
 import { ensureCustomerCode } from "@/lib/customer/customerCode"
 import { formatWarehouseCopyText } from "@/lib/portal/warehouseAddress"
 import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
+import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
 
 export type PortalDashboardCounts = {
   waiting_to_be_stored: number
@@ -45,6 +46,7 @@ export type PortalDashboardShipment = {
   seaPieces?: number
   seaLoadingDate?: string
   seaExpectedArrivalDate?: string
+  pricingBreakdown?: unknown
   paymentTime: string
   shipmentNote?: string
   adminReply?: string
@@ -100,6 +102,7 @@ function warehouseLabel(
 export async function getPortalDashboardData(
   userId: number,
 ): Promise<PortalDashboardData> {
+  await ensurePricingBreakdownColumns()
   await syncAutomaticShipmentStatuses()
 
   const [userRes, countsRes, shipmentsRes, activityRes, warehouseRes] = await Promise.all([
@@ -166,6 +169,7 @@ export async function getPortalDashboardData(
         s.sea_pieces,
         s.sea_loading_date,
         s.sea_expected_arrival_date,
+        s.pricing_breakdown,
         s.created_at,
         ow.city AS origin_city,
         ow.country AS origin_country,
@@ -312,6 +316,7 @@ export async function getPortalDashboardData(
       seaPieces: row.sea_pieces != null ? Number(row.sea_pieces) : undefined,
       seaLoadingDate: safeIsoDate(row.sea_loading_date),
       seaExpectedArrivalDate: safeIsoDate(row.sea_expected_arrival_date),
+      pricingBreakdown: row.pricing_breakdown ?? null,
       paymentTime: row.payment_time ?? "",
       shipmentNote: row.shipment_note?.trim() || undefined,
       adminReply: row.admin_reply?.trim() || undefined,

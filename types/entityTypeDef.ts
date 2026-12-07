@@ -68,6 +68,7 @@ export type Shipment = {
     sea_pieces?: number
     sea_loading_date?: string
     sea_expected_arrival_date?: string
+    pricing_breakdown?: unknown
     payment_time: "before" | "after"
     paid_for: boolean
     auto_status?: boolean
@@ -199,6 +200,7 @@ export type ShippingRequest = {
     sea_pieces?: number
     sea_loading_date?: string
     sea_expected_arrival_date?: string
+    pricing_breakdown?: unknown
     total_price?: number
     customer_note: string
     packaging: string

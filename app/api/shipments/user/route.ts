@@ -4,6 +4,7 @@ export const revalidate = 0
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
 import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
+import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
 import { NextResponse } from "next/server"
 
 export async function GET(){
@@ -17,6 +18,7 @@ export async function GET(){
             }, {status: 401})
         }
 
+        await ensurePricingBreakdownColumns()
         await syncAutomaticShipmentStatuses()
 
         const res = await pool.query(`

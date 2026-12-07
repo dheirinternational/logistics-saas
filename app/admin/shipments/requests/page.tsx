@@ -10,7 +10,19 @@ import { createColumnHelper } from '@tanstack/react-table'
 import { NextPage } from 'next'
 import Image from 'next/image'
 import { useRouter } from 'next/navigation'
-import { FormEvent, useEffect, useState } from 'react'
+import { FormEvent, useEffect, useMemo, useState } from 'react'
+import { CargoPricingBreakdownCard } from "@/components/shipments/CargoPricingBreakdownCard"
+import { VettedCargoBreakdownPreview } from "@/components/admin/shipments/VettedCargoBreakdownPreview"
+import {
+  buildCargoPricingConfig,
+  buildShipmentPricingSnapshot,
+  calculateCargoLineBreakdown,
+  DEFAULT_CARGO_PRICING_CONFIG,
+  formatNgnAmount,
+  inferSeaVariant,
+  type CargoPricingRateConfig,
+  type SeaGoodsVariant,
+} from "@/lib/shipments/priceBreakdown"
 import { IconCheck, IconPhoto } from '@tabler/icons-react'
 import { DHEIRLoader } from "@/components/ui/DHEIRLoader"
 import { DHEIRSelect } from "@/components/ui/DHEIRSelect"
@@ -87,6 +99,14 @@ const Page: NextPage = () => {
     const [seaPieces, setSeaPieces] = useState("")
     const [seaLoadingDate, setSeaLoadingDate] = useState("")
     const [seaExpectedArrivalDate, setSeaExpectedArrivalDate] = useState("")
+    const [seaVariant, setSeaVariant] = useState<SeaGoodsVariant>("normal_goods")
+
+    const [airGzManualPrice, setAirGzManualPrice] = useState(false)
+    const [airHkManualPrice, setAirHkManualPrice] = useState(false)
+    const [seaManualPrice, setSeaManualPrice] = useState(false)
+    const [pricingConfig, setPricingConfig] = useState<CargoPricingRateConfig>(
+        DEFAULT_CARGO_PRICING_CONFIG
+    )
 
     useEffect(() => {
         const inferred = modalSelectedRequest?.channel === "sea" ? "cbm" : "kg"
@@ -122,8 +142,119 @@ const Page: NextPage = () => {
         setSeaLoadingDate(modalSelectedRequest?.sea_loading_date ? modalSelectedRequest.sea_loading_date.split("T")[0] : "")
         setSeaExpectedArrivalDate(modalSelectedRequest?.sea_expected_arrival_date ? modalSelectedRequest.sea_expected_arrival_date.split("T")[0] : "")
 
+        setAirGzManualPrice(modalSelectedRequest?.air_gz_cost != null && Number(modalSelectedRequest.air_gz_cost) > 0)
+        setAirHkManualPrice(modalSelectedRequest?.air_hk_cost != null && Number(modalSelectedRequest.air_hk_cost) > 0)
+        setSeaManualPrice(modalSelectedRequest?.sea_cost != null && Number(modalSelectedRequest.sea_cost) > 0)
+        setSeaVariant(
+            inferSeaVariant(
+                Number(modalSelectedRequest?.sea_weight || 0),
+                Number(modalSelectedRequest?.sea_cost || 0),
+                pricingConfig,
+            )
+        )
+
         setAdminReply(modalSelectedRequest?.admin_reply || "")
-    }, [modalSelectedRequest])
+    }, [modalSelectedRequest, pricingConfig])
+
+    const airGzBreakdown = useMemo(
+        () =>
+            calculateCargoLineBreakdown({
+                tier: "air_gz",
+                weight: Number(airGzWeight) || 0,
+                pieces: Number(airGzPieces) || 1,
+                unit: airGzWeightUnit,
+                enteredPrice: Number(airGzPrice) || 0,
+                edd: airGzExpectedArrivalDate || null,
+                config: pricingConfig,
+            }),
+        [airGzWeight, airGzPieces, airGzWeightUnit, airGzPrice, airGzExpectedArrivalDate, pricingConfig],
+    )
+
+    const airHkBreakdown = useMemo(
+        () =>
+            calculateCargoLineBreakdown({
+                tier: "air_hk",
+                weight: Number(airHkWeight) || 0,
+                pieces: Number(airHkPieces) || 1,
+                unit: airHkWeightUnit,
+                enteredPrice: Number(airHkPrice) || 0,
+                edd: airHkExpectedArrivalDate || null,
+                config: pricingConfig,
+            }),
+        [airHkWeight, airHkPieces, airHkWeightUnit, airHkPrice, airHkExpectedArrivalDate, pricingConfig],
+    )
+
+    const seaBreakdown = useMemo(
+        () =>
+            calculateCargoLineBreakdown({
+                tier: "sea",
+                weight: Number(seaWeight) || 0,
+                pieces: Number(seaPieces) || 1,
+                unit: seaWeightUnit,
+                enteredPrice: Number(seaPrice) || 0,
+                edd: seaExpectedArrivalDate || null,
+                seaVariant,
+                config: pricingConfig,
+            }),
+        [seaWeight, seaPieces, seaWeightUnit, seaPrice, seaExpectedArrivalDate, seaVariant, pricingConfig],
+    )
+
+    const combinedSnapshot = useMemo(
+        () =>
+            buildShipmentPricingSnapshot({
+                config: pricingConfig,
+                airGz:
+                    Number(airGzWeight) > 0 || Number(airGzPrice) > 0
+                        ? {
+                              weight: Number(airGzWeight) || 0,
+                              pieces: Number(airGzPieces) || 1,
+                              unit: airGzWeightUnit,
+                              cost: Number(airGzPrice) || 0,
+                              edd: airGzExpectedArrivalDate || null,
+                          }
+                        : undefined,
+                airHk:
+                    Number(airHkWeight) > 0 || Number(airHkPrice) > 0
+                        ? {
+                              weight: Number(airHkWeight) || 0,
+                              pieces: Number(airHkPieces) || 1,
+                              unit: airHkWeightUnit,
+                              cost: Number(airHkPrice) || 0,
+                              edd: airHkExpectedArrivalDate || null,
+                          }
+                        : undefined,
+                sea:
+                    Number(seaWeight) > 0 || Number(seaPrice) > 0
+                        ? {
+                              weight: Number(seaWeight) || 0,
+                              pieces: Number(seaPieces) || 1,
+                              unit: seaWeightUnit,
+                              cost: Number(seaPrice) || 0,
+                              edd: seaExpectedArrivalDate || null,
+                              seaVariant,
+                          }
+                        : undefined,
+            }),
+        [
+            pricingConfig,
+            airGzWeight,
+            airGzPieces,
+            airGzWeightUnit,
+            airGzPrice,
+            airGzExpectedArrivalDate,
+            airHkWeight,
+            airHkPieces,
+            airHkWeightUnit,
+            airHkPrice,
+            airHkExpectedArrivalDate,
+            seaWeight,
+            seaPieces,
+            seaWeightUnit,
+            seaPrice,
+            seaExpectedArrivalDate,
+            seaVariant,
+        ],
+    )
 
     const fetchShipmentData = async () => {
         try{
@@ -357,6 +488,9 @@ const Page: NextPage = () => {
         formData.append("total_price", finalPrice)
         formData.append("total_weight", finalWeight)
         formData.append("admin_reply", adminReply.trim())
+        if (combinedSnapshot.lines.length > 0) {
+            formData.append("pricing_breakdown", JSON.stringify(combinedSnapshot))
+        }
 
         if(Number(finalPrice || 0) < 1 || Number(finalWeight || 0.01) < 0.01){
             toast.error("Input Price and Weight for Air GZ, Air HK, or Sea Cargo")
@@ -464,6 +598,23 @@ const Page: NextPage = () => {
     useEffect(() => {
     
         fetchShipmentData()
+
+        Promise.all([
+            fetch(`/api/pricing_template/air`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+            fetch(`/api/pricing_template/sea`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+            fetch(`/api/money-exchange-rate`, { cache: "no-store" }).then((r) => r.json()).catch(() => null),
+        ]).then(([airRes, seaRes, fxRes]) => {
+            const ratesList = Array.isArray(fxRes?.data) ? fxRes.data : []
+            const dollarRow =
+                ratesList.find((r: any) => r.name === "dollar_to_naira") ?? ratesList[0]
+            setPricingConfig(
+                buildCargoPricingConfig({
+                    airTemplates: Array.isArray(airRes?.data) ? airRes.data : [],
+                    seaTemplates: Array.isArray(seaRes?.data) ? seaRes.data : [],
+                    dollarRateNgn: dollarRow?.currency_two,
+                })
+            )
+        })
     
     }, [])
 
@@ -697,42 +848,10 @@ const Page: NextPage = () => {
 
                     {modalSelectedRequest?.status === "accepted" && (
                       <div style={{ gridColumn: "1 / -1", display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                        {(modalSelectedRequest.air_gz_cost != null || modalSelectedRequest.air_gz_weight != null) && (
-                          <div style={{ padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: "6px", background: "#f8fafc" }}>
-                            <strong style={{ fontSize: "12px", color: "var(--color-dheir-blue)" }}>Air GZ Cargo (Guangzhou)</strong>
-                            <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginTop: "4px", fontSize: "12px", color: "var(--color-dheir-ink)" }}>
-                              <span><strong>Cost:</strong> ₦{Number(modalSelectedRequest.air_gz_cost || 0).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span>
-                              <span><strong>Weight:</strong> {Number(modalSelectedRequest.air_gz_weight || 0).toFixed(2)} {(modalSelectedRequest.air_gz_weight_unit ?? "kg").toUpperCase()}</span>
-                              <span><strong>Pieces:</strong> {modalSelectedRequest.air_gz_pieces || 1} PCS</span>
-                              {modalSelectedRequest.air_gz_loading_date && <span><strong>LD:</strong> {modalSelectedRequest.air_gz_loading_date.split("T")[0]}</span>}
-                              {modalSelectedRequest.air_gz_expected_arrival_date && <span><strong>EDD:</strong> {modalSelectedRequest.air_gz_expected_arrival_date.split("T")[0]}</span>}
-                            </div>
-                          </div>
-                        )}
-                        {(modalSelectedRequest.air_hk_cost != null || modalSelectedRequest.air_hk_weight != null) && (
-                          <div style={{ padding: "10px 12px", border: "1px solid #fed7aa", borderRadius: "6px", background: "#fffaf5" }}>
-                            <strong style={{ fontSize: "12px", color: "var(--color-dheir-orange)" }}>Air HK Cargo (Hong Kong)</strong>
-                            <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginTop: "4px", fontSize: "12px", color: "var(--color-dheir-ink)" }}>
-                              <span><strong>Cost:</strong> ₦{Number(modalSelectedRequest.air_hk_cost || 0).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span>
-                              <span><strong>Weight:</strong> {Number(modalSelectedRequest.air_hk_weight || 0).toFixed(2)} {(modalSelectedRequest.air_hk_weight_unit ?? "kg").toUpperCase()}</span>
-                              <span><strong>Pieces:</strong> {modalSelectedRequest.air_hk_pieces || 1} PCS</span>
-                              {modalSelectedRequest.air_hk_loading_date && <span><strong>LD:</strong> {modalSelectedRequest.air_hk_loading_date.split("T")[0]}</span>}
-                              {modalSelectedRequest.air_hk_expected_arrival_date && <span><strong>EDD:</strong> {modalSelectedRequest.air_hk_expected_arrival_date.split("T")[0]}</span>}
-                            </div>
-                          </div>
-                        )}
-                        {(modalSelectedRequest.sea_cost != null || modalSelectedRequest.sea_weight != null) && (
-                          <div style={{ padding: "10px 12px", border: "1px solid #93c5fd", borderRadius: "6px", background: "#f0f9ff" }}>
-                            <strong style={{ fontSize: "12px", color: "var(--color-dheir-navy, #1e3a8a)" }}>Sea Cargo (Guangzhou)</strong>
-                            <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginTop: "4px", fontSize: "12px", color: "var(--color-dheir-ink)" }}>
-                              <span><strong>Cost:</strong> ₦{Number(modalSelectedRequest.sea_cost || 0).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span>
-                              <span><strong>Weight / Vol:</strong> {Number(modalSelectedRequest.sea_weight || 0).toFixed(2)} {(modalSelectedRequest.sea_weight_unit ?? "cbm").toUpperCase()}</span>
-                              <span><strong>Pieces:</strong> {modalSelectedRequest.sea_pieces || 1} PCS</span>
-                              {modalSelectedRequest.sea_loading_date && <span><strong>LD:</strong> {modalSelectedRequest.sea_loading_date.split("T")[0]}</span>}
-                              {modalSelectedRequest.sea_expected_arrival_date && <span><strong>EDD:</strong> {modalSelectedRequest.sea_expected_arrival_date.split("T")[0]}</span>}
-                            </div>
-                          </div>
-                        )}
+                        <CargoPricingBreakdownCard
+                          record={modalSelectedRequest}
+                          title="Cargo & Price Breakdown:"
+                        />
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", background: "#f1f5f9", borderRadius: "6px", fontSize: "12px" }}>
                           <span><strong>Total Price:</strong> {modalSelectedRequest.total_price != null ? `₦${Number(modalSelectedRequest.total_price).toLocaleString("en-NG", { minimumFractionDigits: 2 })}` : "Not recorded"}</span>
                           <span><strong>Total Weight:</strong> {modalSelectedRequest.total_weight != null ? `${Number(modalSelectedRequest.total_weight).toFixed(2)} ${(modalSelectedRequest.total_weight_unit ?? "kg").toUpperCase()}` : "Not recorded"}</span>
@@ -747,7 +866,9 @@ const Page: NextPage = () => {
                           <div style={{ padding: "12px", border: "1px solid #cbd5e1", borderRadius: "8px", background: "#f8fafc" }}>
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px", flexWrap: "wrap", gap: "4px" }}>
                               <strong style={{ fontSize: "13px", color: "var(--color-dheir-blue)" }}>Air GZ Cargo (Guangzhou - Normal Goods)</strong>
-                              <span style={{ fontSize: "11px", color: "var(--color-dheir-muted)" }}>Clothes, bags, shoes, general items</span>
+                              <span style={{ fontSize: "11px", color: "var(--color-dheir-muted)" }}>
+                                ${pricingConfig.airGzRateUsd.toFixed(2)}/kg + {formatNgnAmount(pricingConfig.airGzClearanceNgn)}/kg clearance · $1 = ₦{pricingConfig.dollarRateNgn.toLocaleString("en-NG")}
+                              </span>
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "8px" }}>
                               <label className="portal-packages__field">
@@ -756,7 +877,11 @@ const Page: NextPage = () => {
                                   type="number"
                                   className="dheir-input"
                                   value={airGzPrice}
-                                  onChange={(e) => setAirGzPrice(e.target.value)}
+                                  onChange={(e) => {
+                                    const next = e.target.value
+                                    setAirGzPrice(next)
+                                    setAirGzManualPrice(Boolean(next.trim()))
+                                  }}
                                   min={0}
                                   step="0.01"
                                   placeholder="e.g. 25000"
@@ -770,7 +895,25 @@ const Page: NextPage = () => {
                                     className="dheir-input"
                                     style={{ flex: 1, minWidth: 0 }}
                                     value={airGzWeight}
-                                    onChange={(e) => setAirGzWeight(e.target.value)}
+                                    onChange={(e) => {
+                                      const nextWeightStr = e.target.value
+                                      setAirGzWeight(nextWeightStr)
+                                      if (!airGzManualPrice) {
+                                        const w = Number(nextWeightStr)
+                                        if (w > 0) {
+                                          const calc = calculateCargoLineBreakdown({
+                                            tier: "air_gz",
+                                            weight: w,
+                                            unit: airGzWeightUnit,
+                                            enteredPrice: 0,
+                                            config: pricingConfig,
+                                          })
+                                          setAirGzPrice(String(calc.standardTotalNgn))
+                                        } else {
+                                          setAirGzPrice("")
+                                        }
+                                      }
+                                    }}
                                     min={0}
                                     step="0.01"
                                     placeholder="e.g. 5.2"
@@ -817,13 +960,25 @@ const Page: NextPage = () => {
                                 />
                               </label>
                             </div>
+                            <VettedCargoBreakdownPreview
+                              breakdown={airGzBreakdown}
+                              accentColor="var(--color-dheir-blue)"
+                              borderColor="#cbd5e1"
+                              onApplyCalculatedPrice={(price) => {
+                                setAirGzPrice(String(price))
+                                setAirGzManualPrice(false)
+                              }}
+                              onApplyImpliedWeight={(w) => setAirGzWeight(String(w))}
+                            />
                           </div>
 
                           {/* Air HK Box */}
                           <div style={{ padding: "12px", border: "1px solid #fed7aa", borderRadius: "8px", background: "#fffaf5" }}>
                             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px", flexWrap: "wrap", gap: "4px" }}>
                               <strong style={{ fontSize: "13px", color: "var(--color-dheir-orange)" }}>Air HK Cargo (Hong Kong - Sensitive Goods)</strong>
-                              <span style={{ fontSize: "11px", color: "var(--color-dheir-muted)" }}>Phones, batteries, liquids, branded items</span>
+                              <span style={{ fontSize: "11px", color: "var(--color-dheir-muted)" }}>
+                                ${pricingConfig.airHkRateUsd.toFixed(2)}/kg + {formatNgnAmount(pricingConfig.airHkClearanceNgn)}/kg clearance · $1 = ₦{pricingConfig.dollarRateNgn.toLocaleString("en-NG")}
+                              </span>
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "8px" }}>
                               <label className="portal-packages__field">
@@ -832,7 +987,11 @@ const Page: NextPage = () => {
                                   type="number"
                                   className="dheir-input"
                                   value={airHkPrice}
-                                  onChange={(e) => setAirHkPrice(e.target.value)}
+                                  onChange={(e) => {
+                                    const next = e.target.value
+                                    setAirHkPrice(next)
+                                    setAirHkManualPrice(Boolean(next.trim()))
+                                  }}
                                   min={0}
                                   step="0.01"
                                   placeholder="e.g. 15000"
@@ -846,7 +1005,25 @@ const Page: NextPage = () => {
                                     className="dheir-input"
                                     style={{ flex: 1, minWidth: 0 }}
                                     value={airHkWeight}
-                                    onChange={(e) => setAirHkWeight(e.target.value)}
+                                    onChange={(e) => {
+                                      const nextWeightStr = e.target.value
+                                      setAirHkWeight(nextWeightStr)
+                                      if (!airHkManualPrice) {
+                                        const w = Number(nextWeightStr)
+                                        if (w > 0) {
+                                          const calc = calculateCargoLineBreakdown({
+                                            tier: "air_hk",
+                                            weight: w,
+                                            unit: airHkWeightUnit,
+                                            enteredPrice: 0,
+                                            config: pricingConfig,
+                                          })
+                                          setAirHkPrice(String(calc.standardTotalNgn))
+                                        } else {
+                                          setAirHkPrice("")
+                                        }
+                                      }
+                                    }}
                                     min={0}
                                     step="0.01"
                                     placeholder="e.g. 2.1"
@@ -893,13 +1070,52 @@ const Page: NextPage = () => {
                                 />
                               </label>
                             </div>
+                            <VettedCargoBreakdownPreview
+                              breakdown={airHkBreakdown}
+                              accentColor="var(--color-dheir-orange)"
+                              borderColor="#fed7aa"
+                              onApplyCalculatedPrice={(price) => {
+                                setAirHkPrice(String(price))
+                                setAirHkManualPrice(false)
+                              }}
+                              onApplyImpliedWeight={(w) => setAirHkWeight(String(w))}
+                            />
                           </div>
 
                           {/* Sea Cargo Box */}
                           <div style={{ padding: "12px", border: "1px solid #93c5fd", borderRadius: "8px", background: "#f0f9ff" }}>
-                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px", flexWrap: "wrap", gap: "4px" }}>
+                            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "8px", flexWrap: "wrap", gap: "6px" }}>
                               <strong style={{ fontSize: "13px", color: "var(--color-dheir-navy, #1e3a8a)" }}>Sea Cargo (Guangzhou - Sea Freight)</strong>
-                              <span style={{ fontSize: "11px", color: "var(--color-dheir-muted)" }}>General goods, machinery, commercial & bulk items</span>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
+                                <span style={{ color: "var(--color-dheir-muted)" }}>Rate tier:</span>
+                                <select
+                                  className="dheir-input"
+                                  style={{ padding: "2px 6px", fontSize: "11px", width: "auto" }}
+                                  value={seaVariant}
+                                  onChange={(e) => {
+                                    const nextVar = e.target.value as SeaGoodsVariant
+                                    setSeaVariant(nextVar)
+                                    if (!seaManualPrice && Number(seaWeight) > 0) {
+                                      const calc = calculateCargoLineBreakdown({
+                                        tier: "sea",
+                                        weight: Number(seaWeight),
+                                        unit: seaWeightUnit,
+                                        enteredPrice: 0,
+                                        seaVariant: nextVar,
+                                        config: pricingConfig,
+                                      })
+                                      setSeaPrice(String(calc.standardTotalNgn))
+                                    }
+                                  }}
+                                >
+                                  <option value="normal_goods">
+                                    Normal ({formatNgnAmount(pricingConfig.seaNormalRateNgn)}/CBM)
+                                  </option>
+                                  <option value="special_goods">
+                                    Special ({formatNgnAmount(pricingConfig.seaSpecialRateNgn)}/CBM)
+                                  </option>
+                                </select>
+                              </div>
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: "8px" }}>
                               <label className="portal-packages__field">
@@ -908,7 +1124,11 @@ const Page: NextPage = () => {
                                   type="number"
                                   className="dheir-input"
                                   value={seaPrice}
-                                  onChange={(e) => setSeaPrice(e.target.value)}
+                                  onChange={(e) => {
+                                    const next = e.target.value
+                                    setSeaPrice(next)
+                                    setSeaManualPrice(Boolean(next.trim()))
+                                  }}
                                   min={0}
                                   step="0.01"
                                   placeholder="e.g. 72800"
@@ -922,7 +1142,26 @@ const Page: NextPage = () => {
                                     className="dheir-input"
                                     style={{ flex: 1, minWidth: 0 }}
                                     value={seaWeight}
-                                    onChange={(e) => setSeaWeight(e.target.value)}
+                                    onChange={(e) => {
+                                      const nextWeightStr = e.target.value
+                                      setSeaWeight(nextWeightStr)
+                                      if (!seaManualPrice) {
+                                        const w = Number(nextWeightStr)
+                                        if (w > 0) {
+                                          const calc = calculateCargoLineBreakdown({
+                                            tier: "sea",
+                                            weight: w,
+                                            unit: seaWeightUnit,
+                                            enteredPrice: 0,
+                                            seaVariant,
+                                            config: pricingConfig,
+                                          })
+                                          setSeaPrice(String(calc.standardTotalNgn))
+                                        } else {
+                                          setSeaPrice("")
+                                        }
+                                      }
+                                    }}
                                     min={0}
                                     step="0.001"
                                     placeholder="e.g. 0.14"
@@ -969,20 +1208,49 @@ const Page: NextPage = () => {
                                 />
                               </label>
                             </div>
+                            <VettedCargoBreakdownPreview
+                              breakdown={seaBreakdown}
+                              accentColor="var(--color-dheir-navy, #1e3a8a)"
+                              borderColor="#93c5fd"
+                              onApplyCalculatedPrice={(price) => {
+                                setSeaPrice(String(price))
+                                setSeaManualPrice(false)
+                              }}
+                              onApplyImpliedWeight={(w) => setSeaWeight(String(w))}
+                            />
                           </div>
 
                           {/* Combined Summary */}
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", background: "#f1f5f9", borderRadius: "6px", fontSize: "13px", flexWrap: "wrap", gap: "8px" }}>
-                            <span><strong>Total Calculated Price:</strong> ₦{((Number(airGzPrice) || 0) + (Number(airHkPrice) || 0) + (Number(seaPrice) || 0)).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span>
-                            <span>
-                              <strong>Total Quantity:</strong>{" "}
-                              {[
-                                airGzWeight && Number(airGzWeight) > 0 ? `${Number(airGzWeight).toFixed(2)} ${airGzWeightUnit.toUpperCase()}` : "",
-                                airHkWeight && Number(airHkWeight) > 0 ? `${Number(airHkWeight).toFixed(2)} ${airHkWeightUnit.toUpperCase()}` : "",
-                                seaWeight && Number(seaWeight) > 0 ? `${Number(seaWeight).toFixed(2)} ${seaWeightUnit.toUpperCase()}` : "",
-                              ].filter(Boolean).join(" + ") || "0.00"}
-                            </span>
-                            <span><strong>Total Pieces:</strong> {((Number(airGzPieces) || 0) + (Number(airHkPieces) || 0) + (Number(seaPieces) || 0)) || 1} PCS</span>
+                          <div style={{ display: "flex", flexDirection: "column", gap: "8px", padding: "12px 14px", background: "#f1f5f9", borderRadius: "8px", fontSize: "13px", border: "1px solid #cbd5e1" }}>
+                            {combinedSnapshot.lines.length > 0 && (
+                              <div style={{ display: "flex", flexDirection: "column", gap: "4px", paddingBottom: "6px", borderBottom: "1px dashed #cbd5e1", fontSize: "12px" }}>
+                                {combinedSnapshot.lines.map((line) => (
+                                  <div key={line.tier} style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
+                                    <span>
+                                      <strong>{line.label}</strong>
+                                      {line.weight > 0 ? ` (${line.weight.toFixed(2)} ${line.unit.toUpperCase()})` : ""}
+                                    </span>
+                                    <span style={{ color: "var(--color-dheir-ink)" }}>
+                                      Shipping {formatNgnAmount(line.freightNgn)} + Clearance {formatNgnAmount(line.clearanceNgn)} = <strong>{formatNgnAmount(line.enteredPriceNgn > 0 ? line.enteredPriceNgn : line.standardTotalNgn)}</strong>
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                              <span><strong>Total Shipping:</strong> {formatNgnAmount(combinedSnapshot.totalFreightNgn)}</span>
+                              <span><strong>Total Clearance:</strong> {formatNgnAmount(combinedSnapshot.totalClearanceNgn)}</span>
+                              <span><strong>Total Calculated Price:</strong> ₦{((Number(airGzPrice) || 0) + (Number(airHkPrice) || 0) + (Number(seaPrice) || 0)).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span>
+                              <span>
+                                <strong>Total Quantity:</strong>{" "}
+                                {[
+                                  airGzWeight && Number(airGzWeight) > 0 ? `${Number(airGzWeight).toFixed(2)} ${airGzWeightUnit.toUpperCase()}` : "",
+                                  airHkWeight && Number(airHkWeight) > 0 ? `${Number(airHkWeight).toFixed(2)} ${airHkWeightUnit.toUpperCase()}` : "",
+                                  seaWeight && Number(seaWeight) > 0 ? `${Number(seaWeight).toFixed(2)} ${seaWeightUnit.toUpperCase()}` : "",
+                                ].filter(Boolean).join(" + ") || "0.00"}
+                              </span>
+                              <span><strong>Total Pieces:</strong> {((Number(airGzPieces) || 0) + (Number(airHkPieces) || 0) + (Number(seaPieces) || 0)) || 1} PCS</span>
+                            </div>
                           </div>
                         </div>
                     )}

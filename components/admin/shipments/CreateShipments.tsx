@@ -5,7 +5,7 @@ import InputComponent from "./InputComponent"
 import { IconPlus } from "@tabler/icons-react"
 import { Shipment } from "@/types/entityTypeDef"
 
-type ShipmentValues = Omit<Shipment, "id" | "status" | "created_at" | "tracking_number" | "payment_time" | "user_id" | "paid_for" | "auto_status" | "images">
+type ShipmentValues = Omit<Shipment, "id" | "status" | "created_at" | "tracking_number" | "payment_time" | "user_id" | "paid_for" | "auto_status" | "pricing_breakdown" | "images">
 
 const CreateShipments = () => {
 

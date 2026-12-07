@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db/db"
 import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
+import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
 
 export type PortalTrackingFilter = "active" | "delivered" | "all"
 
@@ -34,6 +35,7 @@ export type PortalTrackingShipment = {
   seaPieces?: number
   seaLoadingDate?: string
   seaExpectedArrivalDate?: string
+  pricingBreakdown?: unknown
   paymentTime: string
   paidFor: boolean
   shippingNote: string
@@ -95,6 +97,7 @@ function mapShipmentRow(
     sea_pieces?: string | number | null
     sea_loading_date?: Date | string | null
     sea_expected_arrival_date?: Date | string | null
+    pricing_breakdown?: unknown
     payment_time: string | null
     paid_for: boolean | null
     shipment_note: string | null
@@ -132,6 +135,7 @@ function mapShipmentRow(
     seaPieces: row.sea_pieces != null ? Number(row.sea_pieces) : undefined,
     seaLoadingDate: safeIsoDate(row.sea_loading_date),
     seaExpectedArrivalDate: safeIsoDate(row.sea_expected_arrival_date),
+    pricingBreakdown: row.pricing_breakdown ?? null,
     paymentTime: row.payment_time ?? "",
     paidFor: Boolean(row.paid_for),
     shippingNote: row.shipment_note?.trim() ?? "",
@@ -147,6 +151,7 @@ export async function getPortalTrackingData(
   userId: number,
   filter: PortalTrackingFilter = "active",
 ): Promise<PortalTrackingData> {
+  await ensurePricingBreakdownColumns()
   await syncAutomaticShipmentStatuses()
 
   const statusClause =
@@ -201,6 +206,7 @@ export async function getPortalTrackingData(
         s.sea_pieces,
         s.sea_loading_date,
         s.sea_expected_arrival_date,
+        s.pricing_breakdown,
         s.created_at,
         ow.city AS origin_city,
         ow.country AS origin_country,

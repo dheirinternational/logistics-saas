@@ -15,6 +15,8 @@ import {
     pickEffectiveLoadingDate,
     syncAutomaticShipmentStatuses,
 } from "@/lib/shipments/autoStatus";
+import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb";
+import { parseShipmentPricingSnapshot } from "@/lib/shipments/priceBreakdown";
 import { getShipmentStatusLabel } from "@/lib/portal/packageStatus";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
@@ -96,6 +98,10 @@ export async function POST(req: NextRequest) {
             sea_expected_arrival_date: formData.get("sea_expected_arrival_date") ? String(formData.get("sea_expected_arrival_date")) : null,
         }
 
+        const rawBreakdown = formData.get("pricing_breakdown")
+        const parsedBreakdown = parseShipmentPricingSnapshot(rawBreakdown)
+        const pricingBreakdownParam = parsedBreakdown ? JSON.stringify(parsedBreakdown) : null
+
         const parsedPackageIds = parseShipmentPackageIds(data.package_ids);
         const package_ids = parsedPackageIds.map(String);
 
@@ -131,6 +137,7 @@ export async function POST(req: NextRequest) {
         });
 
         await ensureShipmentAutoStatusColumn();
+        await ensurePricingBreakdownColumns();
         const client = await pool.connect();
         try {
         await client.query("BEGIN");
@@ -150,8 +157,8 @@ export async function POST(req: NextRequest) {
 
         const shipmentRes = await client.query(`
             INSERT INTO shipments
-            (tracking_number, customer_code, origin_warehouse_id, destination_warehouse_id, channel, total_cost, shipment_note, user_id, payment_time, package_ids, total_weight, total_weight_unit, total_pieces, loading_date, expected_arrival_date, admin_reply, air_gz_weight, air_gz_weight_unit, air_gz_cost, air_gz_pieces, air_gz_loading_date, air_gz_expected_arrival_date, air_hk_weight, air_hk_weight_unit, air_hk_cost, air_hk_pieces, air_hk_loading_date, air_hk_expected_arrival_date, sea_weight, sea_weight_unit, sea_cost, sea_pieces, sea_loading_date, sea_expected_arrival_date, status, auto_status)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36)
+            (tracking_number, customer_code, origin_warehouse_id, destination_warehouse_id, channel, total_cost, shipment_note, user_id, payment_time, package_ids, total_weight, total_weight_unit, total_pieces, loading_date, expected_arrival_date, admin_reply, air_gz_weight, air_gz_weight_unit, air_gz_cost, air_gz_pieces, air_gz_loading_date, air_gz_expected_arrival_date, air_hk_weight, air_hk_weight_unit, air_hk_cost, air_hk_pieces, air_hk_loading_date, air_hk_expected_arrival_date, sea_weight, sea_weight_unit, sea_cost, sea_pieces, sea_loading_date, sea_expected_arrival_date, status, auto_status, pricing_breakdown)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37::jsonb)
             RETURNING *
         `, [
             tracking_number,
@@ -190,6 +197,7 @@ export async function POST(req: NextRequest) {
             data.sea_expected_arrival_date,
             initialStatus,
             true,
+            pricingBreakdownParam,
         ]);
 
         const { id } = shipmentRes.rows[0]
@@ -224,7 +232,8 @@ export async function POST(req: NextRequest) {
                 sea_cost = $23,
                 sea_pieces = $24,
                 sea_loading_date = $25,
-                sea_expected_arrival_date = $26
+                sea_expected_arrival_date = $26,
+                pricing_breakdown = COALESCE($27::jsonb, pricing_breakdown)
             WHERE id = $1
         `, [
             data.shipment_request_id,
@@ -253,6 +262,7 @@ export async function POST(req: NextRequest) {
             data.sea_pieces,
             data.sea_loading_date,
             data.sea_expected_arrival_date,
+            pricingBreakdownParam,
         ]);
 
         if (parsedPackageIds.length > 0) {
@@ -379,6 +389,7 @@ export async function GET(){
             }, {status: 403})
         } 
 
+        await ensurePricingBreakdownColumns()
         await syncAutomaticShipmentStatuses()
 
         const res = await pool.query(`

@@ -5,6 +5,7 @@ import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
 import { notifyTelegramShipmentRequest } from "@/lib/notifications/telegram"
 import { isAdminOrStaff } from "@/lib/rbac/permissions"
+import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
 import { parseShipmentPackageIds } from "@/lib/shipments/syncShipmentPackages"
 import { NextRequest, NextResponse } from "next/server"
 import type { PoolClient } from "pg"
@@ -302,6 +303,8 @@ export async function GET(){
                 message: "Forbidden"
             }, {status: 403})
         }
+
+        await ensurePricingBreakdownColumns()
 
         const res = await pool.query(`
             SELECT 

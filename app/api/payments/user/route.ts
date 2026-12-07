@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
 import { NextResponse } from "next/server"
 
 export async function GET(req: Request){
@@ -14,6 +15,8 @@ export async function GET(req: Request){
         }
 
         const { user_id } = session
+
+        await ensurePricingBreakdownColumns()
 
         const res = await pool.query(`
             SELECT 
@@ -33,6 +36,12 @@ export async function GET(req: Request){
               s.air_hk_cost,
               s.air_hk_pieces,
               s.air_hk_expected_arrival_date,
+              s.sea_weight,
+              s.sea_weight_unit,
+              s.sea_cost,
+              s.sea_pieces,
+              s.sea_expected_arrival_date,
+              s.pricing_breakdown,
               s.package_ids as shipment_package_ids,
               w_origin.name as origin_warehouse_name,
               w_dest.name as destination_warehouse_name
