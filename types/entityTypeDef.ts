@@ -73,6 +73,9 @@ export type Shipment = {
     paid_for: boolean
     auto_status?: boolean
     created_at: string
+    updated_at?: string | null
+    status_updated_at?: string | null
+    arrived_at?: string | null
     user_id: number // FK -> Users(id)
     images?: ShipmentImage[]
     admin_reply?: string

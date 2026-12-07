@@ -3,6 +3,7 @@ import { ensureCustomerCode } from "@/lib/customer/customerCode"
 import { formatWarehouseCopyText } from "@/lib/portal/warehouseAddress"
 import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
+import { ensureShipmentTimestampColumns } from "@/lib/shipments/sortingDb"
 
 export type PortalDashboardCounts = {
   waiting_to_be_stored: number
@@ -103,6 +104,7 @@ export async function getPortalDashboardData(
   userId: number,
 ): Promise<PortalDashboardData> {
   await ensurePricingBreakdownColumns()
+  await ensureShipmentTimestampColumns()
   await syncAutomaticShipmentStatuses()
 
   const [userRes, countsRes, shipmentsRes, activityRes, warehouseRes] = await Promise.all([
@@ -179,7 +181,7 @@ export async function getPortalDashboardData(
       LEFT JOIN warehouses ow ON ow.id = s.origin_warehouse_id
       LEFT JOIN warehouses dw ON dw.id = s.destination_warehouse_id
       WHERE s.user_id = $1 AND s.status != 'delivered'
-      ORDER BY s.created_at DESC
+      ORDER BY COALESCE(s.status_updated_at, s.updated_at, s.created_at) DESC, s.id DESC
       LIMIT 8
       `,
       [userId],

@@ -3,6 +3,7 @@ import { getSession } from "@/lib/db/session";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { syncPackagesForShipmentStatus } from "@/lib/shipments/syncShipmentPackages";
 import { ensureShipmentAutoStatusColumn } from "@/lib/shipments/autoStatus";
+import { ensureShipmentTimestampColumns } from "@/lib/shipments/sortingDb";
 import { getShipmentStatusLabel } from "@/lib/portal/packageStatus";
 import { NextRequest, NextResponse } from "next/server";
 import { Resend } from "resend";
@@ -34,6 +35,7 @@ export async function PUT(
         const { id } = await params;
 
         await ensureShipmentAutoStatusColumn();
+        await ensureShipmentTimestampColumns();
         const client = await pool.connect();
         let shipment: any;
         try {

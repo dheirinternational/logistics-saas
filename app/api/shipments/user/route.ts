@@ -5,6 +5,7 @@ import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
 import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
+import { ensureShipmentTimestampColumns } from "@/lib/shipments/sortingDb"
 import { NextResponse } from "next/server"
 
 export async function GET(){
@@ -19,6 +20,7 @@ export async function GET(){
         }
 
         await ensurePricingBreakdownColumns()
+        await ensureShipmentTimestampColumns()
         await syncAutomaticShipmentStatuses()
 
         const res = await pool.query(`
@@ -30,7 +32,7 @@ export async function GET(){
             LEFT JOIN warehouses w_origin ON s.origin_warehouse_id = w_origin.id
             LEFT JOIN warehouses w_dest ON s.destination_warehouse_id = w_dest.id
             WHERE s.user_id = $1
-            ORDER BY s.created_at DESC
+            ORDER BY COALESCE(s.status_updated_at, s.updated_at, s.created_at) DESC, s.id DESC
         `, [session.user_id])
 
         const shipmentIds = res.rows.map(r => Number(r.id))

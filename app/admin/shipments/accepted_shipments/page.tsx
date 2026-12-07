@@ -13,6 +13,10 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { DHEIRLoader } from "@/components/ui/DHEIRLoader"
 import { deleteSelectedRows, formatDeleteFailures } from "@/lib/admin/deleteSelected"
+import {
+  getShipmentDisplayUpdatedAt,
+  sortShipmentsByRecentUpdate,
+} from "@/lib/shipments/sortingRules"
 import { matchesStatusFilter } from "@/lib/admin/tableFilters"
 import { toast } from "@/lib/ui/toast"
 import { PortalPackageStatusBadge } from "@/components/portal/packages/PortalPackageStatusBadge"
@@ -113,6 +117,20 @@ const Page: NextPage = () => {
                 return (
                     <span className={`portal-packages__badge ${paid ? "portal-packages__badge--green" : "portal-packages__badge--muted"}`}>
                         {paid ? "Yes" : "No"}
+                    </span>
+                )
+            }
+        }),
+        columnHelper.display({
+            id: "status_updated_at",
+            header: "Last Updated",
+            cell: ({ row }) => {
+                const raw = getShipmentDisplayUpdatedAt(row.original)
+                if (!raw) return <span>-</span>
+                const dt = new Date(raw)
+                return (
+                    <span title={dt.toLocaleString()}>
+                        {dt.toDateString()}
                     </span>
                 )
             }
@@ -236,15 +254,18 @@ const Page: NextPage = () => {
         }
     }
 
-    const data = shipments.filter((x) => {
-        const statusOk = matchesStatusFilter(x.status, filterValues.status)
-        if (!statusOk) return false
-        if (!channelFilter) return true
-        const ch = (x.channel || "").toLowerCase()
-        if (channelFilter === "air_gz") return ch.includes("gz") || ch === "air"
-        if (channelFilter === "air_hk") return ch.includes("hk")
-        return ch === channelFilter.toLowerCase()
-    })
+    const data = sortShipmentsByRecentUpdate(
+        shipments.filter((x) => {
+            const statusOk = matchesStatusFilter(x.status, filterValues.status)
+            if (!statusOk) return false
+            if (!channelFilter) return true
+            const ch = (x.channel || "").toLowerCase()
+            if (channelFilter === "air_gz") return ch.includes("gz") || ch === "air"
+            if (channelFilter === "air_hk") return ch.includes("hk")
+            return ch === channelFilter.toLowerCase()
+        }),
+        filterValues.status,
+    )
 
 
   return (

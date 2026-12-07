@@ -168,13 +168,14 @@ async function testDbAndFulfillmentSync() {
     status: string
     auto_status: boolean
   }>(`SELECT id, status, auto_status FROM shipments WHERE id IN (78, 95) ORDER BY id`)
+  const legacyStatusBefore = new Map<number, string>()
   for (const leg of legacyRes.rows) {
     assert.equal(
       leg.auto_status,
       false,
       `Legacy shipment ${leg.id} must have auto_status = false so historical statuses do not jump`,
     )
-    assert.equal(leg.status, "in_transit", `Legacy shipment ${leg.id} must stay in_transit`)
+    legacyStatusBefore.set(Number(leg.id), leg.status)
   }
   console.log("[PASS] Legacy shipment protection verified (rows 78, 95 kept manual)")
 
@@ -283,6 +284,17 @@ async function testDbAndFulfillmentSync() {
     })
 
     await syncAutomaticShipmentStatuses({ force: true })
+
+    const legacyAfterRes = await pool.query<{ id: number; status: string }>(
+      `SELECT id, status FROM shipments WHERE id IN (78, 95)`,
+    )
+    for (const row of legacyAfterRes.rows) {
+      assert.equal(
+        row.status,
+        legacyStatusBefore.get(Number(row.id)),
+        `Legacy manual shipment ${row.id} must remain unchanged after auto-sync`,
+      )
+    }
 
     const checkRes = await pool.query<{ id: number; status: string }>(
       `SELECT id, status FROM shipments WHERE id = ANY($1::bigint[])`,

@@ -1,6 +1,7 @@
 import { pool } from "@/lib/db/db"
 import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
+import { ensureShipmentTimestampColumns } from "@/lib/shipments/sortingDb"
 
 export type PortalTrackingFilter = "active" | "delivered" | "all"
 
@@ -152,6 +153,7 @@ export async function getPortalTrackingData(
   filter: PortalTrackingFilter = "active",
 ): Promise<PortalTrackingData> {
   await ensurePricingBreakdownColumns()
+  await ensureShipmentTimestampColumns()
   await syncAutomaticShipmentStatuses()
 
   const statusClause =
@@ -217,7 +219,7 @@ export async function getPortalTrackingData(
       LEFT JOIN warehouses dw ON dw.id = s.destination_warehouse_id
       WHERE s.user_id = $1
       ${statusClause}
-      ORDER BY s.created_at DESC
+      ORDER BY COALESCE(s.status_updated_at, s.updated_at, s.created_at) DESC, s.id DESC
       `,
       [userId],
     ),

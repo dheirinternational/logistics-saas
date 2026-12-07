@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db/db"
 import type { Pool, PoolClient } from "pg"
+import { ensureShipmentTimestampColumns } from "./sortingDb"
 import { computeAutomaticShipmentStatus } from "./statusRules"
 
 export {
@@ -91,6 +92,7 @@ type SyncRow = {
 
 async function runAutoStatusSync(db: QueryExecutor): Promise<number> {
   await ensureShipmentAutoStatusColumn(db)
+  await ensureShipmentTimestampColumns(db)
 
   const res = await db.query<SyncRow>(
     `

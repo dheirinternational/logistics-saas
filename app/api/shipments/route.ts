@@ -16,6 +16,7 @@ import {
     syncAutomaticShipmentStatuses,
 } from "@/lib/shipments/autoStatus";
 import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb";
+import { ensureShipmentTimestampColumns } from "@/lib/shipments/sortingDb";
 import { parseShipmentPricingSnapshot } from "@/lib/shipments/priceBreakdown";
 import { getShipmentStatusLabel } from "@/lib/portal/packageStatus";
 import { NextRequest, NextResponse } from "next/server";
@@ -138,6 +139,7 @@ export async function POST(req: NextRequest) {
 
         await ensureShipmentAutoStatusColumn();
         await ensurePricingBreakdownColumns();
+        await ensureShipmentTimestampColumns();
         const client = await pool.connect();
         try {
         await client.query("BEGIN");
@@ -390,6 +392,7 @@ export async function GET(){
         } 
 
         await ensurePricingBreakdownColumns()
+        await ensureShipmentTimestampColumns()
         await syncAutomaticShipmentStatuses()
 
         const res = await pool.query(`
@@ -404,7 +407,7 @@ export async function GET(){
                 'YYYY-MM-DD'
               ) AS effective_expected_arrival_date
             FROM shipments
-            ORDER BY id DESC
+            ORDER BY COALESCE(status_updated_at, updated_at, created_at) DESC, id DESC
         `)
 
         const shipmentIds = res.rows.map(r => Number(r.id))

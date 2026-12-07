@@ -19,6 +19,7 @@ import {
   pickEffectiveExpectedArrivalDate,
   pickEffectiveLoadingDate,
 } from "@/lib/shipments/autoStatus"
+import { ensureShipmentTimestampColumns } from "@/lib/shipments/sortingDb"
 import { NextResponse } from "next/server"
 
 export async function DELETE(
@@ -113,6 +114,7 @@ export async function PUT(
     } = body
 
     await ensureShipmentAutoStatusColumn()
+    await ensureShipmentTimestampColumns()
     const client = await pool.connect()
     try {
       await client.query("BEGIN")
