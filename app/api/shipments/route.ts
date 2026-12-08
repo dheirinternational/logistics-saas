@@ -397,7 +397,16 @@ export async function GET(){
 
         const res = await pool.query(`
             SELECT
-              *,
+              shipments.*,
+              (
+                COALESCE(shipments.paid_for, false)
+                OR EXISTS (
+                  SELECT 1
+                  FROM payments p
+                  WHERE p.shipment_tracking_number = shipments.tracking_number
+                    AND p.status = 'paid'
+                )
+              ) AS paid_for,
               TO_CHAR(
                 COALESCE(loading_date, LEAST(air_gz_loading_date, air_hk_loading_date, sea_loading_date)),
                 'YYYY-MM-DD'

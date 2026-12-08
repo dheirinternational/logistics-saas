@@ -198,7 +198,19 @@ export async function PUT(
         ? normalizeDateString(expected_arrival_date)
         : null
 
-      const nextPaidFor = paid_for !== undefined ? Boolean(paid_for) : Boolean(prev.paid_for)
+      let hasConfirmedPayment = false
+      if (trackingNo) {
+        const confirmedPayRes = await client.query<{ ok: number }>(
+          `SELECT 1 AS ok FROM payments WHERE shipment_tracking_number = $1 AND status = 'paid' LIMIT 1`,
+          [trackingNo]
+        )
+        hasConfirmedPayment = (confirmedPayRes.rowCount ?? 0) > 0
+      }
+
+      const resolvedPaidForParam =
+        paid_for !== undefined ? (hasConfirmedPayment ? true : Boolean(paid_for)) : null
+      const nextPaidFor =
+        resolvedPaidForParam !== null ? resolvedPaidForParam : Boolean(prev.paid_for) || hasConfirmedPayment
       const nextPaymentTime = payment_time || prev.payment_time
       const nextChannel = channel || prev.channel
 
@@ -308,7 +320,7 @@ export async function PUT(
           parsedTotalWeight,
           total_weight_unit || null,
           payment_time || null,
-          paid_for !== undefined ? Boolean(paid_for) : null,
+          resolvedPaidForParam,
           resolvedStatus || null,
           shipment_note !== undefined ? shipment_note : null,
           admin_reply !== undefined ? admin_reply : null,
