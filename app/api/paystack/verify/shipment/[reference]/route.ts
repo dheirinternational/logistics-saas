@@ -23,10 +23,17 @@ export async function GET(
       )
     }
 
+    const trackingFallback =
+      typeof transaction.metadata?.shipment_tracking_number === "string"
+        ? transaction.metadata.shipment_tracking_number
+        : null
+
     await client.query("BEGIN")
     const result = await fulfillShipmentPayment(
       client,
-      transaction.reference
+      transaction.reference,
+      "paystack",
+      trackingFallback
     )
     await client.query("COMMIT")
 

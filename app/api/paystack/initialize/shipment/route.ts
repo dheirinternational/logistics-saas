@@ -1,7 +1,9 @@
+import crypto from "node:crypto"
 import { pool } from "@/lib/db/db"
 import { getHost } from "@/lib/db/getHost"
 import { getSession } from "@/lib/db/session"
 import { initializePaystackPayment } from "@/lib/paystack/initialize"
+import { stripPaystackAttemptSuffix } from "@/lib/paystack/resolvePaymentType"
 import { isPaystackCheckoutEnabled } from "@/lib/bankTransfer/config"
 import { NextRequest, NextResponse } from "next/server"
 
@@ -28,16 +30,30 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    const trimmedRef = String(transaction_ref).trim()
+    const baseLookupRef = stripPaystackAttemptSuffix(trimmedRef)
+
     let paymentRes = await pool.query(
       `
-      SELECT p.*, u.email, u.first_name, u.last_name
+      SELECT
+        p.*,
+        u.email,
+        u.first_name,
+        u.last_name,
+        s.total_cost AS shipment_total_cost,
+        s.paid_for AS shipment_paid_for
       FROM payments p
       JOIN users u ON u.id = p.user_id
-      WHERE (p.transaction_ref = $1 OR p.shipment_tracking_number = $1) AND p.user_id = $2
+      LEFT JOIN shipments s ON s.tracking_number = p.shipment_tracking_number
+      WHERE (
+        p.transaction_ref = $1
+        OR p.shipment_tracking_number = $1
+        OR p.shipment_tracking_number = $2
+      ) AND p.user_id = $3
       ORDER BY p.created_at DESC
       LIMIT 1
       `,
-      [transaction_ref, session.user_id]
+      [trimmedRef, baseLookupRef, session.user_id]
     )
 
     if (paymentRes.rowCount === 0) {
@@ -46,10 +62,10 @@ export async function POST(req: NextRequest) {
         SELECT s.*, u.email, u.first_name, u.last_name
         FROM shipments s
         JOIN users u ON u.id = s.user_id
-        WHERE s.tracking_number = $1 AND s.user_id = $2
+        WHERE (s.tracking_number = $1 OR s.tracking_number = $2) AND s.user_id = $3
         LIMIT 1
         `,
-        [transaction_ref, session.user_id]
+        [trimmedRef, baseLookupRef, session.user_id]
       )
 
       if (shipRes.rowCount === 0) {
@@ -58,7 +74,9 @@ export async function POST(req: NextRequest) {
 
       const shipment = shipRes.rows[0]
       const amount = Number(shipment.total_cost || 0)
-      const newRef = transaction_ref.startsWith("TRK-") ? `SHIP-${transaction_ref}` : transaction_ref
+      const newRef = shipment.tracking_number.startsWith("TRK-")
+        ? `SHIP-${shipment.tracking_number}`
+        : shipment.tracking_number
 
       await pool.query(
         `
@@ -71,9 +89,16 @@ export async function POST(req: NextRequest) {
 
       paymentRes = await pool.query(
         `
-        SELECT p.*, u.email, u.first_name, u.last_name
+        SELECT
+          p.*,
+          u.email,
+          u.first_name,
+          u.last_name,
+          s.total_cost AS shipment_total_cost,
+          s.paid_for AS shipment_paid_for
         FROM payments p
         JOIN users u ON u.id = p.user_id
+        LEFT JOIN shipments s ON s.tracking_number = p.shipment_tracking_number
         WHERE p.transaction_ref = $1 AND p.user_id = $2
         LIMIT 1
         `,
@@ -83,25 +108,58 @@ export async function POST(req: NextRequest) {
 
     const payment = paymentRes.rows[0]
 
-    if (payment.status === "paid") {
+    if (payment.status === "paid" || payment.shipment_paid_for === true) {
+      if (payment.status !== "paid" && payment.shipment_paid_for === true) {
+        await pool.query(
+          `UPDATE payments SET status = 'paid', paid_at = COALESCE(paid_at, NOW()) WHERE id = $1`,
+          [payment.id]
+        )
+      }
       return NextResponse.json({ message: "Payment already completed" }, { status: 400 })
     }
+
+    const liveAmount =
+      payment.shipment_total_cost != null && Number(payment.shipment_total_cost) > 0
+        ? Number(payment.shipment_total_cost)
+        : Number(payment.amount)
+
+    if (!Number.isFinite(liveAmount) || liveAmount <= 0) {
+      return NextResponse.json({ message: "Invalid payment amount" }, { status: 400 })
+    }
+
+    const baseTracking = stripPaystackAttemptSuffix(
+      String(payment.shipment_tracking_number || payment.transaction_ref).trim()
+    )
+    const attemptToken = crypto.randomBytes(3).toString("hex").toUpperCase()
+    const freshPaystackRef = `${baseTracking}-PS${attemptToken}`
 
     const origin = getHost(req)
     const customerName =
       `${payment.first_name ?? ""} ${payment.last_name ?? ""}`.trim() || payment.email
 
     const checkout = await initializePaystackPayment({
-      amount: Number(payment.amount),
+      amount: liveAmount,
       customerName,
       customerEmail: payment.email,
-      paymentReference: payment.transaction_ref,
-      redirectUrl: `${origin}/customer/verify_payment?reference=${encodeURIComponent(payment.transaction_ref)}`,
+      paymentReference: freshPaystackRef,
+      redirectUrl: `${origin}/customer/verify_payment?reference=${encodeURIComponent(freshPaystackRef)}`,
       metaData: {
         type: "shipment",
         shipment_tracking_number: payment.shipment_tracking_number,
+        payment_id: payment.id,
       },
     })
+
+    await pool.query(
+      `
+      UPDATE payments
+      SET transaction_ref = $1,
+          amount = $2
+      WHERE id = $3
+        AND status IN ('pending', 'awaiting_confirmation')
+      `,
+      [checkout.reference || freshPaystackRef, liveAmount, payment.id]
+    )
 
     return NextResponse.json({
       message: "Payment initialized",

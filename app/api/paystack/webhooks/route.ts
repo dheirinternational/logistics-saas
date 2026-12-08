@@ -53,8 +53,17 @@ export async function POST(req: NextRequest) {
         : await resolvePaymentType(paymentReference, client)
 
     if (paymentType === "shipment") {
+      const trackingFallback =
+        typeof data.metadata?.shipment_tracking_number === "string"
+          ? data.metadata.shipment_tracking_number
+          : null
       await client.query("BEGIN")
-      const result = await fulfillShipmentPayment(client, paymentReference)
+      const result = await fulfillShipmentPayment(
+        client,
+        paymentReference,
+        "paystack",
+        trackingFallback
+      )
       await client.query("COMMIT")
 
       if (!result.ok) {

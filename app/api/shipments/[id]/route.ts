@@ -129,6 +129,15 @@ export async function PUT(
         paid_for: boolean | null
         payment_time: string | null
         channel: string | null
+        total_cost: string | number | null
+        total_weight: string | number | null
+        total_weight_unit: string | null
+        air_gz_weight: string | number | null
+        air_gz_cost: string | number | null
+        air_hk_weight: string | number | null
+        air_hk_cost: string | number | null
+        sea_weight: string | number | null
+        sea_cost: string | number | null
         loading_date_str: string | null
         expected_arrival_date_str: string | null
         air_gz_ld: string | null
@@ -149,6 +158,15 @@ export async function PUT(
           paid_for,
           payment_time,
           channel,
+          total_cost,
+          total_weight,
+          total_weight_unit,
+          air_gz_weight,
+          air_gz_cost,
+          air_hk_weight,
+          air_hk_cost,
+          sea_weight,
+          sea_cost,
           TO_CHAR(loading_date, 'YYYY-MM-DD') AS loading_date_str,
           TO_CHAR(expected_arrival_date, 'YYYY-MM-DD') AS expected_arrival_date_str,
           TO_CHAR(air_gz_loading_date, 'YYYY-MM-DD') AS air_gz_ld,
@@ -247,6 +265,14 @@ export async function PUT(
       const parsedDest = destination_warehouse_id ? Number(destination_warehouse_id) : null
       const validOrigin = (parsedOrigin && Number.isFinite(parsedOrigin) && parsedOrigin >= 8) ? parsedOrigin : null
       const validDest = (parsedDest && Number.isFinite(parsedDest) && parsedDest >= 8) ? parsedDest : null
+      const parsedTotalCost =
+        total_cost !== undefined && total_cost !== null && String(total_cost).trim() !== "" && Number.isFinite(Number(total_cost))
+          ? Number(total_cost)
+          : null
+      const parsedTotalWeight =
+        total_weight !== undefined && total_weight !== null && String(total_weight).trim() !== "" && Number.isFinite(Number(total_weight))
+          ? Number(total_weight)
+          : null
 
       // Update basic fields
       const updatedRes = await client.query<{ status: string; auto_status: boolean; package_ids: number[] | string | null }>(
@@ -278,8 +304,8 @@ export async function PUT(
           validOrigin,
           validDest,
           channel || null,
-          total_cost !== undefined && !isNaN(Number(total_cost)) ? Number(total_cost) : null,
-          total_weight !== undefined && !isNaN(Number(total_weight)) ? Number(total_weight) : null,
+          parsedTotalCost,
+          parsedTotalWeight,
           total_weight_unit || null,
           payment_time || null,
           paid_for !== undefined ? Boolean(paid_for) : null,
@@ -295,23 +321,137 @@ export async function PUT(
         ]
       )
 
-      if (!prev.paid_for && nextPaidFor) {
-        const trackingRefs = [trackingNo, tracking_number].filter(
-          (val): val is string => typeof val === "string" && Boolean(val.trim())
-        )
-        if (trackingRefs.length > 0) {
+      // Keep single-tier cargo breakdown columns in sync when admin edits channel, cost, or weight
+      const hasGzTier = Number(prev.air_gz_cost || 0) > 0 || Number(prev.air_gz_weight || 0) > 0
+      const hasHkTier = Number(prev.air_hk_cost || 0) > 0 || Number(prev.air_hk_weight || 0) > 0
+      const hasSeaTier = Number(prev.sea_cost || 0) > 0 || Number(prev.sea_weight || 0) > 0
+      const activeTierCount = [hasGzTier, hasHkTier, hasSeaTier].filter(Boolean).length
+      const prevChannelNorm = String(prev.channel || "").trim().toLowerCase()
+      const nextChannelNorm = String(nextChannel || "").trim().toLowerCase()
+      const channelChanged = Boolean(nextChannelNorm && nextChannelNorm !== prevChannelNorm)
+      const costChanged =
+        parsedTotalCost !== null &&
+        Math.abs(parsedTotalCost - Number(prev.total_cost || 0)) > 0.005
+      const weightChanged =
+        parsedTotalWeight !== null &&
+        Math.abs(parsedTotalWeight - Number(prev.total_weight || 0)) > 0.0005
+
+      if (activeTierCount <= 1 && (channelChanged || (activeTierCount === 1 && (costChanged || weightChanged)))) {
+        const finalCost = parsedTotalCost !== null ? parsedTotalCost : Number(prev.total_cost || 0)
+        const finalWeight = parsedTotalWeight !== null ? parsedTotalWeight : Number(prev.total_weight || 0)
+        const isSea = nextChannelNorm.includes("sea")
+        const isHk = nextChannelNorm.includes("hk") || (!channelChanged && hasHkTier)
+        const finalWeightUnit =
+          (total_weight_unit && String(total_weight_unit).trim()) ||
+          (channelChanged ? (isSea ? "cbm" : "kg") : prev.total_weight_unit || (isSea ? "cbm" : "kg"))
+
+        if (isSea) {
           await client.query(
             `
-            UPDATE payments
-            SET status = 'paid',
-                channel = COALESCE(channel, 'manual'),
-                paid_at = COALESCE(paid_at, NOW())
-            WHERE shipment_tracking_number = ANY($1::text[])
-              AND status IN ('pending', 'awaiting_confirmation')
+            UPDATE shipments
+            SET
+              air_gz_weight = NULL,
+              air_gz_weight_unit = NULL,
+              air_gz_cost = NULL,
+              air_gz_pieces = NULL,
+              air_gz_loading_date = NULL,
+              air_gz_expected_arrival_date = NULL,
+              air_hk_weight = NULL,
+              air_hk_weight_unit = NULL,
+              air_hk_cost = NULL,
+              air_hk_pieces = NULL,
+              air_hk_loading_date = NULL,
+              air_hk_expected_arrival_date = NULL,
+              sea_weight = $1,
+              sea_weight_unit = $2,
+              sea_cost = $3,
+              pricing_breakdown = NULL
+            WHERE id = $4
             `,
-            [trackingRefs]
+            [finalWeight > 0 ? finalWeight : null, finalWeightUnit, finalCost > 0 ? finalCost : null, shipmentId]
+          )
+        } else if (isHk) {
+          await client.query(
+            `
+            UPDATE shipments
+            SET
+              air_gz_weight = NULL,
+              air_gz_weight_unit = NULL,
+              air_gz_cost = NULL,
+              air_gz_pieces = NULL,
+              air_gz_loading_date = NULL,
+              air_gz_expected_arrival_date = NULL,
+              sea_weight = NULL,
+              sea_weight_unit = NULL,
+              sea_cost = NULL,
+              sea_pieces = NULL,
+              sea_loading_date = NULL,
+              sea_expected_arrival_date = NULL,
+              air_hk_weight = $1,
+              air_hk_weight_unit = $2,
+              air_hk_cost = $3,
+              pricing_breakdown = NULL
+            WHERE id = $4
+            `,
+            [finalWeight > 0 ? finalWeight : null, finalWeightUnit, finalCost > 0 ? finalCost : null, shipmentId]
+          )
+        } else if (nextChannelNorm) {
+          await client.query(
+            `
+            UPDATE shipments
+            SET
+              air_hk_weight = NULL,
+              air_hk_weight_unit = NULL,
+              air_hk_cost = NULL,
+              air_hk_pieces = NULL,
+              air_hk_loading_date = NULL,
+              air_hk_expected_arrival_date = NULL,
+              sea_weight = NULL,
+              sea_weight_unit = NULL,
+              sea_cost = NULL,
+              sea_pieces = NULL,
+              sea_loading_date = NULL,
+              sea_expected_arrival_date = NULL,
+              air_gz_weight = $1,
+              air_gz_weight_unit = $2,
+              air_gz_cost = $3,
+              pricing_breakdown = NULL
+            WHERE id = $4
+            `,
+            [finalWeight > 0 ? finalWeight : null, finalWeightUnit, finalCost > 0 ? finalCost : null, shipmentId]
           )
         }
+      }
+
+      const trackingRefs = [trackingNo, tracking_number].filter(
+        (val): val is string => typeof val === "string" && Boolean(val.trim())
+      )
+
+      // Keep unpaid payment records synced with the updated shipment total_cost
+      if (parsedTotalCost !== null && parsedTotalCost > 0 && trackingRefs.length > 0) {
+        await client.query(
+          `
+          UPDATE payments
+          SET amount = $1
+          WHERE shipment_tracking_number = ANY($2::text[])
+            AND status IN ('pending', 'awaiting_confirmation')
+          `,
+          [parsedTotalCost, trackingRefs]
+        )
+      }
+
+      if (!prev.paid_for && nextPaidFor && trackingRefs.length > 0) {
+        await client.query(
+          `
+          UPDATE payments
+          SET status = 'paid',
+              channel = COALESCE(channel, 'manual'),
+              paid_at = COALESCE(paid_at, NOW())
+          WHERE shipment_tracking_number = ANY($1::text[])
+            AND status IN ('pending', 'awaiting_confirmation')
+          `,
+          [trackingRefs]
+        )
       }
 
       if (updatedRes.rows.length > 0) {

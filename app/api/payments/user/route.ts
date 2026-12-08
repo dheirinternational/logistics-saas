@@ -21,6 +21,16 @@ export async function GET(req: Request){
         const res = await pool.query(`
             SELECT 
               p.*,
+              CASE
+                WHEN p.status IN ('pending', 'awaiting_confirmation') AND s.total_cost IS NOT NULL AND s.total_cost > 0
+                  THEN s.total_cost
+                ELSE p.amount
+              END as amount,
+              CASE
+                WHEN s.paid_for = true AND p.status = 'pending'
+                  THEN 'paid'
+                ELSE p.status
+              END as status,
               s.channel as shipment_channel,
               s.total_weight as shipment_weight,
               s.total_weight_unit as shipment_weight_unit,
@@ -56,6 +66,10 @@ export async function GET(req: Request){
         return NextResponse.json({
             success: true,
             data: res.rows
+        }, {
+            headers: {
+                "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate"
+            }
         })  
     }
     catch(err){

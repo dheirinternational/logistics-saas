@@ -3,6 +3,7 @@ import {
   fulfillOrderPayment,
   fulfillShipmentPayment,
 } from "@/lib/paystack/fulfillment"
+import { stripPaystackAttemptSuffix } from "@/lib/paystack/resolvePaymentType"
 import type {
   ManualPaymentSubmission,
   ManualPaymentSubmissionWithCustomer,
@@ -57,16 +58,28 @@ export async function assertShipmentPayable(
   reference: string,
   userId: number
 ) {
+  const baseReference = stripPaystackAttemptSuffix(reference)
   const res = await client.query(
     `
-    SELECT id, amount, status, user_id, shipment_tracking_number, transaction_ref
-    FROM payments
-    WHERE transaction_ref = $1 OR shipment_tracking_number = $1
-    ORDER BY created_at DESC
+    SELECT
+      p.id,
+      p.amount,
+      p.status,
+      p.user_id,
+      p.shipment_tracking_number,
+      p.transaction_ref,
+      s.total_cost AS shipment_total_cost,
+      s.paid_for AS shipment_paid_for
+    FROM payments p
+    LEFT JOIN shipments s ON s.tracking_number = p.shipment_tracking_number
+    WHERE p.transaction_ref = $1
+       OR p.shipment_tracking_number = $1
+       OR p.shipment_tracking_number = $2
+    ORDER BY p.created_at DESC
     LIMIT 1
-    FOR UPDATE
+    FOR UPDATE OF p
     `,
-    [reference]
+    [reference, baseReference]
   )
 
   if (res.rowCount === 0) {
@@ -79,7 +92,7 @@ export async function assertShipmentPayable(
     throw new Error("Forbidden")
   }
 
-  if (payment.status === "paid") {
+  if (payment.status === "paid" || payment.shipment_paid_for === true) {
     throw new Error("This payment has already been completed")
   }
 
@@ -89,6 +102,12 @@ export async function assertShipmentPayable(
 
   if (payment.status !== "pending") {
     throw new Error("This payment cannot accept a transfer at this time")
+  }
+
+  const shipmentCost = Number(payment.shipment_total_cost || 0)
+  if (shipmentCost > 0 && Math.abs(shipmentCost - Number(payment.amount || 0)) > 0.005) {
+    await client.query(`UPDATE payments SET amount = $1 WHERE id = $2`, [shipmentCost, payment.id])
+    payment.amount = shipmentCost
   }
 
   return payment
@@ -138,14 +157,17 @@ export async function markShipmentAwaitingConfirmation(
   client: PoolClient,
   reference: string
 ) {
+  const baseReference = stripPaystackAttemptSuffix(reference)
   await client.query(
     `
     UPDATE payments
     SET status = 'awaiting_confirmation',
         channel = 'bank_transfer'
-    WHERE transaction_ref = $1 OR shipment_tracking_number = $1
+    WHERE transaction_ref = $1
+       OR shipment_tracking_number = $1
+       OR shipment_tracking_number = $2
     `,
-    [reference]
+    [reference, baseReference]
   )
 }
 
@@ -169,15 +191,20 @@ export async function resetShipmentAfterRejection(
   client: PoolClient,
   reference: string
 ) {
+  const baseReference = stripPaystackAttemptSuffix(reference)
   await client.query(
     `
     UPDATE payments
     SET status = 'pending',
         channel = NULL
-    WHERE transaction_ref = $1
+    WHERE (
+        transaction_ref = $1
+        OR shipment_tracking_number = $1
+        OR shipment_tracking_number = $2
+      )
       AND status = 'awaiting_confirmation'
     `,
-    [reference]
+    [reference, baseReference]
   )
 }
 

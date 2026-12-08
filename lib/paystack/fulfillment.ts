@@ -3,22 +3,33 @@ import {
   computeAutomaticShipmentStatus,
   ensureShipmentAutoStatusColumn,
 } from "@/lib/shipments/autoStatus"
+import { stripPaystackAttemptSuffix } from "@/lib/paystack/resolvePaymentType"
 
 export async function fulfillShipmentPayment(
   client: PoolClient,
   paymentReference: string,
-  paymentChannel: "paystack" | "bank_transfer" = "paystack"
+  paymentChannel: "paystack" | "bank_transfer" = "paystack",
+  shipmentTrackingFallback?: string | null
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const baseRef = stripPaystackAttemptSuffix(paymentReference)
+  const fallbackTracking =
+    typeof shipmentTrackingFallback === "string" && shipmentTrackingFallback.trim()
+      ? shipmentTrackingFallback.trim()
+      : null
+
   const paymentRes = await client.query(
     `
     SELECT *
     FROM payments
-    WHERE transaction_ref = $1 OR shipment_tracking_number = $1
+    WHERE transaction_ref = $1
+       OR shipment_tracking_number = $1
+       OR shipment_tracking_number = $2
+       OR ($3::text IS NOT NULL AND shipment_tracking_number = $3)
     ORDER BY created_at DESC
     LIMIT 1
     FOR UPDATE
     `,
-    [paymentReference]
+    [paymentReference, baseRef, fallbackTracking]
   )
 
   if (paymentRes.rowCount === 0) {
@@ -33,9 +44,9 @@ export async function fulfillShipmentPayment(
         `
         UPDATE payments
         SET channel = $2
-        WHERE transaction_ref = $1 AND channel IS NULL
+        WHERE id = $1 AND channel IS NULL
         `,
-        [payment.transaction_ref, paymentChannel]
+        [payment.id, paymentChannel]
       )
     }
     return { ok: true }
@@ -46,10 +57,14 @@ export async function fulfillShipmentPayment(
     UPDATE payments
     SET status = 'paid',
         channel = $2,
-        paid_at = COALESCE(paid_at, NOW())
-    WHERE transaction_ref = $1
+        paid_at = COALESCE(paid_at, NOW()),
+        transaction_ref = CASE
+          WHEN $3::text IS NOT NULL AND $2 = 'paystack' THEN $3
+          ELSE transaction_ref
+        END
+    WHERE id = $1
     `,
-    [payment.transaction_ref, paymentChannel]
+    [payment.id, paymentChannel, paymentReference]
   )
 
   await ensureShipmentAutoStatusColumn(client)

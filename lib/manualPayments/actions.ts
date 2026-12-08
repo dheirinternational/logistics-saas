@@ -13,6 +13,7 @@ import {
   writeManualPaymentAudit,
 } from "./service"
 import { uploadPaymentReceipt } from "./storage"
+import { stripPaystackAttemptSuffix } from "@/lib/paystack/resolvePaymentType"
 
 export async function createOrderForBankTransfer(params: {
   userId: number
@@ -243,16 +244,29 @@ export async function getManualPaymentContextForUser(
   userId: number
 ) {
   if (paymentType === "shipment") {
+    const baseReference = stripPaystackAttemptSuffix(reference)
     const res = await pool.query(
       `
-      SELECT transaction_ref, amount, status, shipment_tracking_number
-      FROM payments
-      WHERE (transaction_ref = $1 OR shipment_tracking_number = $1)
-        AND user_id = $2
-      ORDER BY created_at DESC
+      SELECT
+        p.id,
+        p.transaction_ref,
+        p.amount,
+        p.status,
+        p.shipment_tracking_number,
+        s.total_cost AS shipment_total_cost,
+        s.paid_for AS shipment_paid_for
+      FROM payments p
+      LEFT JOIN shipments s ON s.tracking_number = p.shipment_tracking_number
+      WHERE (
+        p.transaction_ref = $1
+        OR p.shipment_tracking_number = $1
+        OR p.shipment_tracking_number = $3
+      )
+        AND p.user_id = $2
+      ORDER BY p.created_at DESC
       LIMIT 1
       `,
-      [reference, userId]
+      [reference, userId, baseReference]
     )
 
     let payment = res.rows[0]
@@ -262,17 +276,19 @@ export async function getManualPaymentContextForUser(
         `
         SELECT tracking_number, total_cost, paid_for, customer_code
         FROM shipments
-        WHERE tracking_number = $1 AND user_id = $2
+        WHERE (tracking_number = $1 OR tracking_number = $3) AND user_id = $2
         LIMIT 1
         `,
-        [reference, userId]
+        [reference, userId, baseReference]
       )
 
       if (shipRes.rowCount === 0) return null
 
       const shipment = shipRes.rows[0]
       const amount = Number(shipment.total_cost || 0)
-      const newRef = reference.startsWith("TRK-") ? `SHIP-${reference}` : reference
+      const newRef = shipment.tracking_number.startsWith("TRK-")
+        ? `SHIP-${shipment.tracking_number}`
+        : shipment.tracking_number
 
       await pool.query(
         `
@@ -284,11 +300,36 @@ export async function getManualPaymentContextForUser(
       )
 
       payment = {
+        id: null,
         transaction_ref: newRef,
         amount,
         status: shipment.paid_for ? 'paid' : 'pending',
         shipment_tracking_number: shipment.tracking_number,
+        shipment_total_cost: amount,
+        shipment_paid_for: Boolean(shipment.paid_for),
       }
+    }
+
+    const shipmentCost = Number(payment.shipment_total_cost || 0)
+    const liveStatus =
+      payment.shipment_paid_for === true && payment.status !== "paid"
+        ? "paid"
+        : payment.status
+    const liveAmount =
+      liveStatus !== "paid" && shipmentCost > 0
+        ? shipmentCost
+        : Number(payment.amount)
+
+    if (
+      payment.id &&
+      liveStatus !== "paid" &&
+      shipmentCost > 0 &&
+      Math.abs(shipmentCost - Number(payment.amount || 0)) > 0.005
+    ) {
+      await pool.query(
+        `UPDATE payments SET amount = $1 WHERE id = $2 AND status IN ('pending', 'awaiting_confirmation')`,
+        [shipmentCost, payment.id]
+      )
     }
 
     const submission = await pool.query(
@@ -305,10 +346,10 @@ export async function getManualPaymentContextForUser(
 
     return {
       paymentType,
-      reference: payment.transaction_ref,
-      amount: Number(payment.amount),
+      reference: payment.shipment_tracking_number || payment.transaction_ref,
+      amount: liveAmount,
       label: payment.shipment_tracking_number || payment.transaction_ref,
-      status: payment.status,
+      status: liveStatus,
       latestSubmission: submission.rows[0] ?? null,
     }
   }
