@@ -17,7 +17,17 @@ export async function GET(
       return NextResponse.json(
         {
           message: "Payment not successful",
-          redirect_to: `${process.env.NEXT_PUBLIC_APP_URL || ""}/customer/pending_payments`,
+          redirect_to: "/customer/pending_payments?payment=failed",
+        },
+        { status: 400 }
+      )
+    }
+
+    if (transaction.currency && transaction.currency.toUpperCase() !== "NGN") {
+      return NextResponse.json(
+        {
+          message: "Unsupported payment currency",
+          redirect_to: "/customer/pending_payments?payment=failed",
         },
         { status: 400 }
       )
@@ -43,7 +53,7 @@ export async function GET(
 
     return NextResponse.json({
       message: "Payment verified",
-      redirect_to: `${process.env.NEXT_PUBLIC_APP_URL || ""}/customer/pending_payments`,
+      redirect_to: "/customer/payment_receipts?payment=success",
     })
   } catch (err) {
     await client.query("ROLLBACK").catch(() => undefined)
@@ -51,7 +61,7 @@ export async function GET(
     return NextResponse.json(
       {
         message: err instanceof Error ? err.message : "Verification failed",
-        redirect_to: `${process.env.NEXT_PUBLIC_APP_URL || ""}/customer/pending_payments`,
+        redirect_to: "/customer/pending_payments?payment=failed",
       },
       { status: 500 }
     )

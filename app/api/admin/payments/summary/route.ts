@@ -140,13 +140,14 @@ export async function GET() {
       const paid = o.payment_status === "paid"
       let paymentMethod: PaymentMethodKind = "unpaid"
       if (paid) {
-        if (
-          o.payment_type === "paystack" ||
-          (Boolean(o.paystack_reference) && o.payment_type !== "bank_transfer")
-        ) {
-          paymentMethod = "paystack"
-        } else if (o.payment_type === "bank_transfer" || Boolean(o.manual_submission_id)) {
+        const isOrderTransfer =
+          o.payment_type === "bank_transfer" ||
+          o.payment_type === "transfer" ||
+          Boolean(o.manual_submission_id)
+        if (isOrderTransfer) {
           paymentMethod = "bank_transfer"
+        } else if (o.payment_type === "paystack" || Boolean(o.paystack_reference)) {
+          paymentMethod = "paystack"
         } else {
           paymentMethod = "manual"
         }

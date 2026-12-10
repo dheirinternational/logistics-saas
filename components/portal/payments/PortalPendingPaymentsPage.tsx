@@ -177,6 +177,7 @@ export function PortalPendingPaymentsPage() {
               channelLower.includes("skyjet") ||
               Boolean((payment as any).air_gz_weight || (payment as any).air_hk_weight)
             const isPolicyAccepted = Boolean(acceptedPolicies[payment.id])
+            const canonicalRef = payment.shipment_tracking_number || payment.transaction_ref
 
             return (
               <li key={payment.id}>
@@ -195,7 +196,7 @@ export function PortalPendingPaymentsPage() {
                 </div>
 
                 <p className="portal-payments__ref portal-payments__ref--sub">
-                  Ref {payment.transaction_ref}
+                  Ref {canonicalRef}
                 </p>
 
                 <div className="portal-packages__card-details mt-4 pt-4 border-t border-[var(--color-dheir-border)]">
@@ -357,7 +358,7 @@ export function PortalPendingPaymentsPage() {
                                 toast.error("Please accept the shipping policy to continue")
                                 return
                               }
-                              router.push(`/customer/payments/transfer/shipment/${encodeURIComponent(payment.transaction_ref)}`)
+                              router.push(`/customer/payments/transfer/shipment/${encodeURIComponent(canonicalRef)}`)
                             }}
                             className="portal-payments__pay-btn portal-payments__pay-btn--bank dheir-btn-primary"
                             style={!isPolicyAccepted ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
@@ -371,7 +372,7 @@ export function PortalPendingPaymentsPage() {
                             amount={payment.amount}
                             customerEmail={user?.email ?? ""}
                             customerName={customerName || user?.email || ""}
-                            paymentReference={payment.transaction_ref}
+                            paymentReference={canonicalRef}
                             className="portal-payments__pay-btn dheir-btn-primary"
                             disabled={!isPolicyAccepted || !user?.email}
                           />

@@ -27,10 +27,18 @@ export async function GET(){
             SELECT 
               s.*,
               w_origin.name as origin_warehouse_name,
-              w_dest.name as destination_warehouse_name
+              w_dest.name as destination_warehouse_name,
+              p.status as payment_status
             FROM shipments s
             LEFT JOIN warehouses w_origin ON s.origin_warehouse_id = w_origin.id
             LEFT JOIN warehouses w_dest ON s.destination_warehouse_id = w_dest.id
+            LEFT JOIN LATERAL (
+              SELECT status
+              FROM payments
+              WHERE shipment_tracking_number = s.tracking_number
+              ORDER BY (status = 'paid') DESC, (status = 'awaiting_confirmation') DESC, created_at DESC
+              LIMIT 1
+            ) p ON true
             WHERE s.user_id = $1
             ORDER BY COALESCE(s.status_updated_at, s.updated_at, s.created_at) DESC, s.id DESC
         `, [session.user_id])

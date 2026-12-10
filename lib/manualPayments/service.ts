@@ -38,16 +38,17 @@ export async function getActiveSubmissionForReference(
   paymentType: ManualPaymentType,
   reference: string
 ) {
+  const baseReference = stripPaystackAttemptSuffix(reference)
   const res = await client.query<ManualPaymentSubmission>(
     `
     SELECT *
     FROM manual_payment_submissions
     WHERE payment_type = $1
-      AND reference = $2
+      AND (reference = $2 OR reference = $3)
       AND status = 'awaiting_confirmation'
     LIMIT 1
     `,
-    [paymentType, reference]
+    [paymentType, reference, baseReference]
   )
 
   return res.rows[0] ?? null
@@ -255,23 +256,118 @@ export async function confirmManualPaymentSubmission(
   }
 
   if (submission.payment_type === "shipment") {
-    const paymentRes = await client.query(
+    const baseReference = stripPaystackAttemptSuffix(submission.reference)
+    let paymentRes = await client.query<{
+      id: number
+      amount: string | number
+      status: string
+      shipment_tracking_number: string | null
+      transaction_ref: string
+      shipment_total_cost: string | number | null
+      shipment_paid_for: boolean | null
+    }>(
       `
-      SELECT amount, status
-      FROM payments
-      WHERE transaction_ref = $1
-      FOR UPDATE
+      SELECT
+        p.id,
+        p.amount,
+        p.status,
+        p.shipment_tracking_number,
+        p.transaction_ref,
+        s.total_cost AS shipment_total_cost,
+        s.paid_for AS shipment_paid_for
+      FROM payments p
+      LEFT JOIN shipments s ON s.tracking_number = p.shipment_tracking_number
+      WHERE p.transaction_ref = $1
+         OR p.shipment_tracking_number = $1
+         OR p.shipment_tracking_number = $2
+      ORDER BY (p.status = 'awaiting_confirmation') DESC, p.created_at DESC
+      LIMIT 1
+      FOR UPDATE OF p
       `,
-      [submission.reference]
+      [submission.reference, baseReference]
     )
 
+    // Self-heal: if a shipment exists without a payments row, create it inside the transaction
     if (paymentRes.rowCount === 0) {
-      return { ok: false as const, reason: "Linked shipment payment not found" }
+      const shipRes = await client.query<{
+        tracking_number: string
+        user_id: number
+        customer_code: string | null
+        total_cost: string | number | null
+        paid_for: boolean | null
+      }>(
+        `
+        SELECT tracking_number, user_id, customer_code, total_cost, paid_for
+        FROM shipments
+        WHERE tracking_number = $1 OR tracking_number = $2
+        LIMIT 1
+        FOR UPDATE
+        `,
+        [submission.reference, baseReference]
+      )
+
+      if (shipRes.rowCount === 0) {
+        return { ok: false as const, reason: "Linked shipment payment not found" }
+      }
+
+      const ship = shipRes.rows[0]
+      const shipCost = Number(ship.total_cost || submission.amount || 0)
+      const inserted = await client.query<{
+        id: number
+        amount: string | number
+        status: string
+        shipment_tracking_number: string | null
+        transaction_ref: string
+      }>(
+        `
+        INSERT INTO payments (
+          transaction_ref,
+          shipment_tracking_number,
+          user_id,
+          customer_code,
+          amount,
+          channel,
+          status
+        )
+        VALUES ($1, $2, $3, $4, $5, 'bank_transfer', $6)
+        RETURNING id, amount, status, shipment_tracking_number, transaction_ref
+        `,
+        [
+          ship.tracking_number,
+          ship.tracking_number,
+          ship.user_id,
+          ship.customer_code,
+          shipCost,
+          ship.paid_for ? "paid" : "awaiting_confirmation",
+        ]
+      )
+
+      paymentRes = {
+        ...inserted,
+        rows: inserted.rows.map((r) => ({
+          ...r,
+          shipment_total_cost: ship.total_cost,
+          shipment_paid_for: ship.paid_for,
+        })),
+      }
     }
 
     const payment = paymentRes.rows[0]
 
-    if (payment.status === "paid") {
+    if (payment.status === "paid" || payment.shipment_paid_for === true) {
+      if (payment.status !== "paid") {
+        await client.query(
+          `
+          UPDATE payments
+          SET status = 'paid',
+              paid_at = COALESCE(paid_at, NOW()),
+              channel = COALESCE(channel, 'bank_transfer')
+          WHERE id = $1
+          `,
+          [payment.id]
+        )
+      }
+
       await client.query(
         `
         UPDATE manual_payment_submissions
@@ -295,8 +391,13 @@ export async function confirmManualPaymentSubmission(
       return { ok: true as const, alreadyConfirmed: true }
     }
 
-    const expectedAmount = Number(payment.amount)
+    const shipmentCost = Number(payment.shipment_total_cost || 0)
+    const expectedAmount = shipmentCost > 0 ? shipmentCost : Number(payment.amount)
     const submittedAmount = Number(submission.amount)
+
+    if (shipmentCost > 0 && Math.abs(shipmentCost - Number(payment.amount || 0)) > 0.005) {
+      await client.query(`UPDATE payments SET amount = $1 WHERE id = $2`, [shipmentCost, payment.id])
+    }
 
     if (Math.abs(expectedAmount - submittedAmount) > 0.009) {
       return {
@@ -307,8 +408,9 @@ export async function confirmManualPaymentSubmission(
 
     const fulfillResult = await fulfillShipmentPayment(
       client,
-      submission.reference,
-      "bank_transfer"
+      payment.shipment_tracking_number || submission.reference,
+      "bank_transfer",
+      payment.shipment_tracking_number
     )
 
     if (!fulfillResult.ok) {
@@ -319,21 +421,22 @@ export async function confirmManualPaymentSubmission(
       `
       UPDATE payments
       SET channel = 'bank_transfer'
-      WHERE transaction_ref = $1
+      WHERE id = $1
       `,
-      [submission.reference]
+      [payment.id]
     )
   }
 
   if (submission.payment_type === "order") {
+    const baseOrderRef = stripPaystackAttemptSuffix(submission.reference)
     const orderRes = await client.query(
       `
-      SELECT total_price, payment_status
+      SELECT order_id, total_price, payment_status
       FROM orders
-      WHERE order_id = $1 OR paystack_reference = $1
+      WHERE order_id = $1 OR paystack_reference = $1 OR order_id = $2
       FOR UPDATE
       `,
-      [submission.reference]
+      [submission.reference, baseOrderRef]
     )
 
     if (orderRes.rowCount === 0) {

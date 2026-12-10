@@ -80,9 +80,11 @@ export async function POST(
       )
     }
 
+    const canonicalRef = context.reference || reference
+
     const result = await submitManualPaymentProof({
       paymentType: "shipment",
-      reference,
+      reference: canonicalRef,
       userId: session.user_id,
       amount: context.amount,
       transferReference,
@@ -94,7 +96,7 @@ export async function POST(
       message: "Transfer proof submitted. We will confirm once received.",
       submission_id: result.submissionId,
       redirect_to: `/customer/pending_payments?transfer=submitted&reference=${encodeURIComponent(
-        reference
+        canonicalRef
       )}`,
     })
   } catch (err) {

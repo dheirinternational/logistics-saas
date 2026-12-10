@@ -118,6 +118,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: "Payment already completed" }, { status: 400 })
     }
 
+    if (payment.status === "awaiting_confirmation") {
+      return NextResponse.json(
+        {
+          message:
+            "A bank transfer receipt is already awaiting confirmation for this shipment. Please wait for admin review.",
+        },
+        { status: 400 }
+      )
+    }
+
     const liveAmount =
       payment.shipment_total_cost != null && Number(payment.shipment_total_cost) > 0
         ? Number(payment.shipment_total_cost)
@@ -156,7 +166,7 @@ export async function POST(req: NextRequest) {
       SET transaction_ref = $1,
           amount = $2
       WHERE id = $3
-        AND status IN ('pending', 'awaiting_confirmation')
+        AND status = 'pending'
       `,
       [checkout.reference || freshPaystackRef, liveAmount, payment.id]
     )

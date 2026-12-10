@@ -226,8 +226,20 @@ function TrackShipmentsContent() {
                   )}
                   <div style={{ marginTop: "4px" }}>
                     <span className="font-semibold text-dheir-ink">Payment Status: </span>
-                    <span className={s.paid_for ? "text-green-600 font-medium" : "text-amber-600 font-medium"}>
-                      {s.paid_for ? "Paid" : "Unpaid / Pending"}
+                    <span
+                      className={
+                        s.paid_for
+                          ? "text-green-600 font-medium"
+                          : (s as any).payment_status === "awaiting_confirmation"
+                            ? "text-blue-600 font-medium"
+                            : "text-amber-600 font-medium"
+                      }
+                    >
+                      {s.paid_for
+                        ? "Paid"
+                        : (s as any).payment_status === "awaiting_confirmation"
+                          ? "Transfer Under Review"
+                          : "Unpaid / Pending"}
                     </span>
                   </div>
                   {s.shipment_note && (
@@ -244,7 +256,13 @@ function TrackShipmentsContent() {
                   )}
                 </div>
 
-              {!s.paid_for && (
+              {!s.paid_for && (s as any).payment_status === "awaiting_confirmation" ? (
+                <div style={{ marginTop: 14, padding: "10px 12px", borderRadius: 8, backgroundColor: "#eff6ff", border: "1px solid #bfdbfe" }}>
+                  <p style={{ margin: 0, fontSize: "13px", color: "#1e40af", fontWeight: 600 }}>
+                    Transfer proof uploaded and under review. We will release this shipment once verified by Admin.
+                  </p>
+                </div>
+              ) : !s.paid_for && (
                 <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--color-dheir-border)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
                   <p style={{ margin: 0, fontSize: "13px", color: "var(--color-dheir-muted)" }}>
                     Pay freight bill to release this shipment.

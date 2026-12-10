@@ -17,7 +17,7 @@ export async function fulfillShipmentPayment(
       ? shipmentTrackingFallback.trim()
       : null
 
-  const paymentRes = await client.query(
+  let paymentRes = await client.query(
     `
     SELECT *
     FROM payments
@@ -33,7 +33,49 @@ export async function fulfillShipmentPayment(
   )
 
   if (paymentRes.rowCount === 0) {
-    return { ok: false, reason: "Payment not found" }
+    // Self-heal if a shipment exists without a payments row
+    const shipLookup = await client.query(
+      `
+      SELECT tracking_number, user_id, customer_code, total_cost, paid_for
+      FROM shipments
+      WHERE tracking_number = $1
+         OR tracking_number = $2
+         OR ($3::text IS NOT NULL AND tracking_number = $3)
+      LIMIT 1
+      FOR UPDATE
+      `,
+      [paymentReference, baseRef, fallbackTracking]
+    )
+
+    if (shipLookup.rowCount === 0) {
+      return { ok: false, reason: "Payment not found" }
+    }
+
+    const s = shipLookup.rows[0]
+    paymentRes = await client.query(
+      `
+      INSERT INTO payments (
+        transaction_ref,
+        shipment_tracking_number,
+        user_id,
+        customer_code,
+        amount,
+        channel,
+        status
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      RETURNING *
+      `,
+      [
+        paymentChannel === "paystack" ? paymentReference : s.tracking_number,
+        s.tracking_number,
+        s.user_id,
+        s.customer_code,
+        Number(s.total_cost || 0),
+        paymentChannel,
+        s.paid_for ? "paid" : "pending",
+      ]
+    )
   }
 
   const payment = paymentRes.rows[0]
@@ -66,6 +108,27 @@ export async function fulfillShipmentPayment(
     `,
     [payment.id, paymentChannel, paymentReference]
   )
+
+  // If paid via Paystack, supersede any pending manual transfer proofs for this shipment
+  if (paymentChannel === "paystack") {
+    await client.query(
+      `
+      UPDATE manual_payment_submissions
+      SET status = 'superseded',
+          admin_note = COALESCE(admin_note, 'Superseded by completed Paystack payment'),
+          reviewed_at = COALESCE(reviewed_at, NOW()),
+          updated_at = NOW()
+      WHERE payment_type = 'shipment'
+        AND status = 'awaiting_confirmation'
+        AND (
+          reference = $1
+          OR reference = $2
+          OR ($3::text IS NOT NULL AND reference = $3)
+        )
+      `,
+      [paymentReference, baseRef, payment.shipment_tracking_number]
+    )
+  }
 
   await ensureShipmentAutoStatusColumn(client)
 

@@ -5,6 +5,7 @@ import { pool } from "../lib/db/db"
 import { stripPaystackAttemptSuffix, resolvePaymentType } from "../lib/paystack/resolvePaymentType"
 import { fulfillShipmentPayment } from "../lib/paystack/fulfillment"
 import { getManualPaymentContextForUser } from "../lib/manualPayments/actions"
+import { confirmManualPaymentSubmission } from "../lib/manualPayments/service"
 
 function testPureAttemptRefStripping() {
   assert.equal(stripPaystackAttemptSuffix("DHI-20260821-J76Z07"), "DHI-20260821-J76Z07")
@@ -37,6 +38,9 @@ async function testPaystackRetryAndAmountSync() {
   const createdUserIds: number[] = []
   const createdSessionTokens: string[] = []
   let createdShipmentId: number | null = null
+  let createdTransferShipmentId: number | null = null
+  const transferTracking = `TEST-TR-${suffix}`
+  let createdSubmissionId: number | null = null
   let srv: ReturnType<typeof spawn> | null = null
 
   try {
@@ -220,9 +224,108 @@ async function testPaystackRetryAndAmountSync() {
     assert.equal(finalPay.rows[0].transaction_ref, ref1)
     assert.equal(finalShip.rows[0].paid_for, true)
     console.log("[PASS] Earlier-tab Paystack callback/webhook fulfills cleanly and updates shipment + payment")
+
+    // 5. Reproduce My Pearly Wears flow: Paystack attempt rotates transaction_ref -> customer submits Bank Transfer -> Paystack blocked while awaiting -> Admin confirms cleanly!
+    const ship2Insert = await pool.query<{ id: number }>(
+      `INSERT INTO shipments (
+        tracking_number, user_id, customer_code,
+        origin_warehouse_id, destination_warehouse_id, channel,
+        total_cost, total_weight, total_weight_unit,
+        sea_weight, sea_weight_unit, sea_cost,
+        payment_time, paid_for, status, auto_status
+      )
+      VALUES ($1, $2, $3, $4, $5, 'sea', 540800.00, 1.04, 'cbm', 1.04, 'cbm', 540800.00, 'before_delivery', false, 'arrived', false)
+      RETURNING id`,
+      [transferTracking, custId, custCode, originWhId, destWhId]
+    )
+    createdTransferShipmentId = Number(ship2Insert.rows[0].id)
+
+    await pool.query(
+      `INSERT INTO payments (transaction_ref, shipment_tracking_number, user_id, customer_code, amount, channel, status)
+       VALUES ($1, $2, $3, $4, 540800.00, 'paystack', 'pending')`,
+      [`${transferTracking}-PSABCDEF`, transferTracking, custId, custCode]
+    )
+
+    // Customer submits bank transfer proof (simulated DB insert matching submitManualPaymentProofTx)
+    const subInsert = await pool.query<{ id: number }>(
+      `INSERT INTO manual_payment_submissions (
+        payment_type, reference, user_id, amount, transfer_reference,
+        receipt_storage_path, receipt_mime_type, status
+      ) VALUES ('shipment', $1, $2, 540800.00, 'TEST-TX-REF', 'test/path.png', 'image/png', 'awaiting_confirmation')
+      RETURNING id`,
+      [transferTracking, custId]
+    )
+    createdSubmissionId = Number(subInsert.rows[0].id)
+
+    await pool.query(
+      `UPDATE payments SET status = 'awaiting_confirmation', channel = 'bank_transfer' WHERE shipment_tracking_number = $1`,
+      [transferTracking]
+    )
+
+    // Verify GET /api/shipments/user exposes payment_status = 'awaiting_confirmation'
+    const userShipsRes = await fetch(`${BASE_URL}/api/shipments/user`, {
+      headers: { Cookie: `session=${custToken}` },
+    })
+    assert.equal(userShipsRes.status, 200)
+    const userShipsJson = await userShipsRes.json()
+    const transferShipRow = userShipsJson.data.find(
+      (row: { tracking_number: string }) => row.tracking_number === transferTracking
+    )
+    assert.equal(transferShipRow?.payment_status, "awaiting_confirmation")
+
+    // Verify Paystack init is blocked while bank transfer proof is awaiting confirmation
+    const blockedPsRes = await fetch(`${BASE_URL}/api/paystack/initialize/shipment`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `session=${custToken}`,
+      },
+      body: JSON.stringify({ transaction_ref: transferTracking }),
+    })
+    assert.equal(blockedPsRes.status, 400, "Paystack init must be blocked while bank transfer awaits confirmation")
+
+    // Admin confirms bank transfer submission via HTTP endpoint (despite payments.transaction_ref having -PSABCDEF suffix!)
+    const confirmRes = await fetch(`${BASE_URL}/api/manual-payments/admin/${createdSubmissionId}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: `session=${adminToken}`,
+      },
+      body: JSON.stringify({ action: "confirm" }),
+    })
+    const confirmBody = await confirmRes.json()
+    assert.equal(confirmRes.status, 200, `Admin confirm failed: ${JSON.stringify(confirmBody)}`)
+
+    const confirmedPay = await pool.query(
+      `SELECT status, channel FROM payments WHERE shipment_tracking_number = $1`,
+      [transferTracking]
+    )
+    const confirmedShip = await pool.query(
+      `SELECT paid_for, status FROM shipments WHERE id = $1`,
+      [createdTransferShipmentId]
+    )
+    const confirmedSub = await pool.query(
+      `SELECT status FROM manual_payment_submissions WHERE id = $1`,
+      [createdSubmissionId]
+    )
+    assert.equal(confirmedPay.rows[0].status, "paid")
+    assert.equal(confirmedPay.rows[0].channel, "bank_transfer")
+    assert.equal(confirmedShip.rows[0].paid_for, true)
+    assert.equal(confirmedShip.rows[0].status, "arrived")
+    assert.equal(confirmedSub.rows[0].status, "confirmed")
+    assert.ok(confirmManualPaymentSubmission)
+    console.log("[PASS] Bank transfer confirmation succeeds after Paystack -PS suffix rotation and blocks double-pay while awaiting")
   } finally {
     if (srv) {
       srv.kill("SIGTERM")
+    }
+    if (createdSubmissionId) {
+      await pool.query(`DELETE FROM manual_payment_audit_log WHERE submission_id = $1`, [createdSubmissionId]).catch(() => {})
+      await pool.query(`DELETE FROM manual_payment_submissions WHERE id = $1`, [createdSubmissionId]).catch(() => {})
+    }
+    if (createdTransferShipmentId) {
+      await pool.query(`DELETE FROM payments WHERE shipment_tracking_number = $1`, [transferTracking]).catch(() => {})
+      await pool.query(`DELETE FROM shipments WHERE id = $1`, [createdTransferShipmentId]).catch(() => {})
     }
     if (createdShipmentId) {
       await pool.query(`DELETE FROM payments WHERE shipment_tracking_number = $1`, [tracking]).catch(() => {})
