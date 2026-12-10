@@ -1,7 +1,7 @@
 "use client"
 
 // import PendingAlerts from '@/components/admin/PendingAlerts'
-import { AdminAnnouncementModal } from "@/components/admin/AdminAnnouncementModal"
+import { AdminAnnouncementModal, type AdminAnnouncement } from "@/components/admin/AdminAnnouncementModal"
 import { DHEIRConfirmDialog } from "@/components/ui/DHEIRConfirmDialog"
 import { DashboardAnalytics } from "@/components/admin/analytics/DashboardAnalytics"
 import Link from "next/link"
@@ -37,13 +37,13 @@ const Page: NextPage = () => {
 
 
     // Arrays
-    const [announcements, setAnnouncements] = useState<{id: number, title: string, message: string}[]>([])
+    const [announcements, setAnnouncements] = useState<AdminAnnouncement[]>([])
 
     
     // Selected Objects
     const [modalOpen, setModalOpen] = useState(false)
     const [modalMode, setModalMode] = useState<"create" | "edit">("create")
-    const [selectedAnnouncement, setSelectedAnnouncement] = useState<{id: number, title: string, message: string} | null>(null)
+    const [selectedAnnouncement, setSelectedAnnouncement] = useState<AdminAnnouncement | null>(null)
     const [deleteTarget, setDeleteTarget] = useState<{id: number, title: string} | null>(null)
     const [isDeletingAnnouncement, setIsDeletingAnnouncement] = useState(false)
 

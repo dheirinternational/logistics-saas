@@ -54,7 +54,11 @@ export type ShipmentPricingSnapshot = {
   dollarRateNgn: number
   lines: CargoLineBreakdown[]
   totalFreightNgn: number
+  totalFreightUsd?: number | null
   totalClearanceNgn: number
+  packingFeeNgn?: number
+  additionalFeeNgn?: number
+  fuelSurchargePct?: number
   grandTotalNgn: number
   computedAt: string
 }
@@ -66,6 +70,13 @@ export function roundCurrency(value: number): number {
 
 export function formatNgnAmount(value: number): string {
   return `₦${roundCurrency(value).toLocaleString("en-NG", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
+}
+
+export function formatUsdAmount(value: number): string {
+  return `$${roundCurrency(value).toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`
@@ -268,6 +279,9 @@ export function buildShipmentPricingSnapshot(params: {
     edd?: string | null
     seaVariant?: SeaGoodsVariant
   }
+  packingFeeNgn?: number
+  additionalFeeNgn?: number
+  fuelSurchargePct?: number
 }): ShipmentPricingSnapshot {
   const lines: CargoLineBreakdown[] = []
 
@@ -317,22 +331,55 @@ export function buildShipmentPricingSnapshot(params: {
   const totalFreightNgn = roundCurrency(
     lines.reduce((acc, line) => acc + line.freightNgn, 0),
   )
+  const usdLines = lines.filter((line) => line.dollarRateNgn && line.dollarRateNgn > 0)
+  const totalFreightUsd =
+    usdLines.length > 0
+      ? roundCurrency(
+          usdLines.reduce(
+            (acc, line) =>
+              acc +
+              (line.matchesStandardRate && line.standardFreightUsd != null
+                ? line.standardFreightUsd
+                : line.dollarRateNgn
+                  ? line.freightNgn / line.dollarRateNgn
+                  : 0),
+            0,
+          ),
+        )
+      : null
   const totalClearanceNgn = roundCurrency(
     lines.reduce((acc, line) => acc + line.clearanceNgn, 0),
   )
-  const grandTotalNgn = roundCurrency(
+  const packingFeeNgn =
+    params.packingFeeNgn != null && Number.isFinite(params.packingFeeNgn) && params.packingFeeNgn > 0
+      ? roundCurrency(params.packingFeeNgn)
+      : 0
+  const additionalFeeNgn =
+    params.additionalFeeNgn != null && Number.isFinite(params.additionalFeeNgn) && params.additionalFeeNgn > 0
+      ? roundCurrency(params.additionalFeeNgn)
+      : 0
+  const fuelSurchargePct =
+    params.fuelSurchargePct != null && Number.isFinite(params.fuelSurchargePct) && params.fuelSurchargePct > 0
+      ? roundCurrency(params.fuelSurchargePct)
+      : 0
+  const cargoTotalNgn = roundCurrency(
     lines.reduce(
       (acc, line) =>
         acc + (line.enteredPriceNgn > 0 ? line.enteredPriceNgn : line.standardTotalNgn),
       0,
     ),
   )
+  const grandTotalNgn = roundCurrency(cargoTotalNgn + packingFeeNgn + additionalFeeNgn)
 
   return {
     dollarRateNgn: params.config.dollarRateNgn,
     lines,
     totalFreightNgn,
+    totalFreightUsd,
     totalClearanceNgn,
+    packingFeeNgn,
+    additionalFeeNgn,
+    fuelSurchargePct,
     grandTotalNgn,
     computedAt: new Date().toISOString(),
   }
@@ -364,6 +411,17 @@ export function parseShipmentPricingSnapshot(
 export function resolveCargoBreakdownDisplayLines(row: {
   pricing_breakdown?: unknown
   pricingBreakdown?: unknown
+  channel?: string | null
+  shipment_channel?: string | null
+  total_weight?: number | string | null
+  totalWeight?: number | string | null
+  shipment_weight?: number | string | null
+  total_weight_unit?: string | null
+  totalWeightUnit?: string | null
+  shipment_weight_unit?: string | null
+  total_cost?: number | string | null
+  totalCost?: number | string | null
+  amount?: number | string | null
   air_gz_weight?: number | string | null
   airGzWeight?: number | string | null
   air_gz_weight_unit?: string | null
@@ -401,15 +459,23 @@ export function resolveCargoBreakdownDisplayLines(row: {
     color: string
     weight: number
     unit: string
+    pieces: number | null
     cost: number
     freightNgn: number | null
+    freightUsd: number | null
     clearanceNgn: number | null
+    unitRateLabel: string | null
     rateDetail: string | null
     edd: string | null
   }>
   dollarRateNgn: number | null
   totalFreightNgn: number | null
+  totalFreightUsd: number | null
   totalClearanceNgn: number | null
+  packingFeeNgn: number
+  additionalFeeNgn: number
+  fuelSurchargePct: number
+  grandTotalNgn: number
 } {
   const snapshot = parseShipmentPricingSnapshot(
     row.pricing_breakdown ?? row.pricingBreakdown,
@@ -431,25 +497,68 @@ export function resolveCargoBreakdownDisplayLines(row: {
               ? `₦${line.effectiveAllInUnitNgn.toLocaleString("en-NG", { maximumFractionDigits: 2 })}/${line.unit}`
               : null
 
+      const freightUsd =
+        line.dollarRateNgn && line.dollarRateNgn > 0
+          ? line.matchesStandardRate && line.standardFreightUsd != null
+            ? line.standardFreightUsd
+            : roundCurrency(line.freightNgn / line.dollarRateNgn)
+          : null
+
+      const unitRateLabel =
+        line.dollarRateNgn && line.dollarRateNgn > 0
+          ? line.matchesStandardRate
+            ? line.rateLabel
+            : line.weight > 0 && freightUsd != null
+              ? `${formatUsdAmount(freightUsd / line.weight)}/${line.unit}`
+              : line.rateLabel
+          : line.weight > 0 && line.freightNgn > 0
+            ? `${formatNgnAmount(line.freightNgn / line.weight)}/${line.unit}`
+            : line.rateLabel
+
       return {
         key: line.tier,
         label: line.label,
         color,
         weight: line.weight,
         unit: line.unit.toUpperCase(),
+        pieces: line.pieces ?? null,
         cost: line.enteredPriceNgn > 0 ? line.enteredPriceNgn : line.standardTotalNgn,
         freightNgn: line.freightNgn,
+        freightUsd,
         clearanceNgn: line.clearanceNgn,
+        unitRateLabel,
         rateDetail,
         edd: line.edd ? String(line.edd).split("T")[0] : null,
       }
     })
 
+    const packingFeeNgn = Number(snapshot.packingFeeNgn || 0)
+    const additionalFeeNgn = Number(snapshot.additionalFeeNgn || 0)
+    const fuelSurchargePct = Number(snapshot.fuelSurchargePct || 0)
+    const usdSum = lines.reduce((sum, l) => sum + (l.freightUsd ?? 0), 0)
+    const hasAnyUsd = lines.some((l) => l.freightUsd != null)
+    const totalFreightUsd =
+      snapshot.totalFreightUsd != null
+        ? snapshot.totalFreightUsd
+        : hasAnyUsd
+          ? roundCurrency(usdSum)
+          : null
+    const cargoSum = lines.reduce((sum, l) => sum + (l.cost || 0), 0)
+    const grandTotalNgn =
+      snapshot.grandTotalNgn > 0
+        ? snapshot.grandTotalNgn
+        : roundCurrency(cargoSum + packingFeeNgn + additionalFeeNgn)
+
     return {
       lines,
       dollarRateNgn: snapshot.dollarRateNgn,
       totalFreightNgn: snapshot.totalFreightNgn,
+      totalFreightUsd,
       totalClearanceNgn: snapshot.totalClearanceNgn,
+      packingFeeNgn,
+      additionalFeeNgn,
+      fuelSurchargePct,
+      grandTotalNgn,
     }
   }
 
@@ -460,9 +569,12 @@ export function resolveCargoBreakdownDisplayLines(row: {
     color: string
     weight: number
     unit: string
+    pieces: number | null
     cost: number
     freightNgn: number | null
+    freightUsd: number | null
     clearanceNgn: number | null
+    unitRateLabel: string | null
     rateDetail: string | null
     edd: string | null
   }> = []
@@ -473,6 +585,7 @@ export function resolveCargoBreakdownDisplayLines(row: {
     color: string
     weightRaw: unknown
     unitRaw: unknown
+    piecesRaw?: unknown
     defaultUnit: string
     costRaw: unknown
     eddRaw: unknown
@@ -492,19 +605,30 @@ export function resolveCargoBreakdownDisplayLines(row: {
           : null
     const derivedFreight =
       derivedClearance !== null ? roundCurrency(c - derivedClearance) : null
+    const unitLower = String(params.unitRaw || params.defaultUnit).toLowerCase()
+    const unitRateLabel =
+      w > 0 && derivedFreight != null
+        ? `${formatNgnAmount(derivedFreight / w)}/${unitLower}`
+        : w > 0 && c > 0
+          ? `${formatNgnAmount(c / w)}/${unitLower}`
+          : null
+    const piecesNum = Number(params.piecesRaw ?? 0)
 
     lines.push({
       key: params.key,
       label: params.label,
       color: params.color,
       weight: w,
-      unit: String(params.unitRaw || params.defaultUnit).toUpperCase(),
+      unit: unitLower.toUpperCase(),
+      pieces: Number.isFinite(piecesNum) && piecesNum > 0 ? Math.round(piecesNum) : null,
       cost: c,
       freightNgn: derivedFreight,
+      freightUsd: null,
       clearanceNgn: derivedClearance,
+      unitRateLabel,
       rateDetail:
         w > 0 && c > 0
-          ? `₦${roundCurrency(c / w).toLocaleString("en-NG", { maximumFractionDigits: 2 })}/${String(params.unitRaw || params.defaultUnit).toLowerCase()}`
+          ? `₦${roundCurrency(c / w).toLocaleString("en-NG", { maximumFractionDigits: 2 })}/${unitLower}`
           : null,
       edd: params.eddRaw ? String(params.eddRaw).split("T")[0] : null,
     })
@@ -516,6 +640,7 @@ export function resolveCargoBreakdownDisplayLines(row: {
     color: "var(--color-dheir-blue)",
     weightRaw: row.air_gz_weight ?? row.airGzWeight,
     unitRaw: row.air_gz_weight_unit ?? row.airGzWeightUnit,
+    piecesRaw: row.air_gz_pieces ?? row.airGzPieces,
     defaultUnit: "kg",
     costRaw: row.air_gz_cost ?? row.airGzCost,
     eddRaw: row.air_gz_expected_arrival_date ?? row.airGzExpectedArrivalDate,
@@ -527,6 +652,7 @@ export function resolveCargoBreakdownDisplayLines(row: {
     color: "var(--color-dheir-orange)",
     weightRaw: row.air_hk_weight ?? row.airHkWeight,
     unitRaw: row.air_hk_weight_unit ?? row.airHkWeightUnit,
+    piecesRaw: row.air_hk_pieces ?? row.airHkPieces,
     defaultUnit: "kg",
     costRaw: row.air_hk_cost ?? row.airHkCost,
     eddRaw: row.air_hk_expected_arrival_date ?? row.airHkExpectedArrivalDate,
@@ -538,14 +664,37 @@ export function resolveCargoBreakdownDisplayLines(row: {
     color: "var(--color-dheir-navy, #1e3a8a)",
     weightRaw: row.sea_weight ?? row.seaWeight,
     unitRaw: row.sea_weight_unit ?? row.seaWeightUnit,
+    piecesRaw: row.sea_pieces ?? row.seaPieces,
     defaultUnit: "cbm",
     costRaw: row.sea_cost ?? row.seaCost,
     eddRaw: row.sea_expected_arrival_date ?? row.seaExpectedArrivalDate,
     defaultClearancePerUnit: 0,
   })
 
+  // Generic single-channel fallback when legacy shipment has only total_weight/total_cost
+  if (lines.length === 0) {
+    const legacyWeight = Number(row.total_weight ?? row.totalWeight ?? row.shipment_weight ?? 0)
+    const legacyCost = Number(row.total_cost ?? row.totalCost ?? row.amount ?? 0)
+    const legacyChannel = String(row.channel ?? row.shipment_channel ?? "").toLowerCase()
+    if (legacyCost > 0) {
+      const isSea = legacyChannel.includes("sea")
+      addFallback({
+        key: isSea ? "sea" : "air_gz",
+        label: isSea ? "Sea Cargo" : "Air Cargo",
+        color: isSea ? "var(--color-dheir-navy, #1e3a8a)" : "var(--color-dheir-blue)",
+        weightRaw: legacyWeight,
+        unitRaw: row.total_weight_unit ?? row.totalWeightUnit ?? row.shipment_weight_unit,
+        defaultUnit: isSea ? "cbm" : "kg",
+        costRaw: legacyCost,
+        eddRaw: null,
+        defaultClearancePerUnit: isSea ? 0 : DEFAULT_CARGO_PRICING_CONFIG.airGzClearanceNgn,
+      })
+    }
+  }
+
   const allHaveSplit =
     lines.length > 0 && lines.every((l) => l.freightNgn !== null && l.clearanceNgn !== null)
+  const grandTotalNgn = roundCurrency(lines.reduce((s, l) => s + (l.cost || 0), 0))
 
   return {
     lines,
@@ -553,8 +702,13 @@ export function resolveCargoBreakdownDisplayLines(row: {
     totalFreightNgn: allHaveSplit
       ? roundCurrency(lines.reduce((s, l) => s + (l.freightNgn ?? 0), 0))
       : null,
+    totalFreightUsd: null,
     totalClearanceNgn: allHaveSplit
       ? roundCurrency(lines.reduce((s, l) => s + (l.clearanceNgn ?? 0), 0))
       : null,
+    packingFeeNgn: 0,
+    additionalFeeNgn: 0,
+    fuelSurchargePct: 0,
+    grandTotalNgn,
   }
 }

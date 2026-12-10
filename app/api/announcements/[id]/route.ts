@@ -1,3 +1,4 @@
+import { ensureAnnouncementColumns } from "@/lib/announcements/announcementDb"
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
 import { NextRequest, NextResponse } from "next/server"
@@ -14,10 +15,12 @@ export async function GET(req: NextRequest, {params}: {params: Promise<{id: stri
             }, {status: 401})
         }
 
+        await ensureAnnouncementColumns()
         const {id} = await params
 
         const res = await pool.query(`
-          SELECT * FROM announcements 
+          SELECT id, title, message, image_url, highlight_text, is_popup, badge_label, created_at, updated_at
+          FROM announcements 
           WHERE id = $1
         `, [id])
 

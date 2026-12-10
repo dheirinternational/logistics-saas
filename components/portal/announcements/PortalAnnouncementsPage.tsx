@@ -1,6 +1,6 @@
 import { PortalPageBack } from "@/components/portal/PortalPageBack"
 import type { PortalAnnouncement } from "@/lib/portal/announcements"
-import { IconChevronRight, IconSpeakerphone } from "@tabler/icons-react"
+import { IconChevronRight, IconPhoto, IconSpeakerphone } from "@tabler/icons-react"
 import Link from "next/link"
 
 type PortalAnnouncementsPageProps = {
@@ -15,7 +15,7 @@ function formatDate(iso: string) {
   })
 }
 
-function previewText(message: string, max = 120) {
+function previewText(message: string, max = 140) {
   const trimmed = message.trim()
   if (trimmed.length <= max) return trimmed
   return `${trimmed.slice(0, max).trim()}…`
@@ -28,9 +28,9 @@ export function PortalAnnouncementsPage({
     <div className="portal-account portal-announcements">
       <header className="portal-account__header">
         <PortalPageBack href="/customer" label="Home" />
-        <h1 className="portal-account__title">Announcements</h1>
+        <h1 className="portal-account__title">Notice Board &amp; Announcements</h1>
         <p className="portal-account__subtitle">
-          Updates from DHEIR about shipping, payments, and your account.
+          Latest shipping price rates, schedules, and warehouse updates from DHEIR.
         </p>
       </header>
 
@@ -55,8 +55,22 @@ export function PortalAnnouncementsPage({
                 </span>
                 <span className="portal-announcements__card-body">
                   <span className="portal-announcements__card-head">
-                    <span className="portal-announcements__card-title">
-                      {item.title}
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                      <span
+                        style={{
+                          padding: "2px 8px",
+                          borderRadius: "999px",
+                          fontSize: "10px",
+                          fontWeight: 700,
+                          backgroundColor: "#eff6ff",
+                          color: "#1d4ed8",
+                        }}
+                      >
+                        {item.badgeLabel || "Notice"}
+                      </span>
+                      <span className="portal-announcements__card-title">
+                        {item.title}
+                      </span>
                     </span>
                     <time
                       className="portal-announcements__card-date"
@@ -68,6 +82,57 @@ export function PortalAnnouncementsPage({
                   {item.message ? (
                     <span className="portal-announcements__card-preview">
                       {previewText(item.message)}
+                    </span>
+                  ) : null}
+                  {item.highlightText ? (
+                    <span
+                      style={{
+                        display: "inline-block",
+                        marginTop: "6px",
+                        padding: "4px 8px",
+                        borderRadius: "6px",
+                        backgroundColor: "#fef08a",
+                        color: "#713f12",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {item.highlightText}
+                    </span>
+                  ) : null}
+                  {item.imageUrl ? (
+                    <span
+                      style={{
+                        display: "block",
+                        marginTop: "8px",
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        style={{
+                          width: "100%",
+                          maxHeight: "180px",
+                          objectFit: "contain",
+                          borderRadius: "8px",
+                          border: "1px solid #e2e8f0",
+                          backgroundColor: "#ffffff",
+                        }}
+                      />
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "4px",
+                          marginTop: "4px",
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          color: "#1d4ed8",
+                        }}
+                      >
+                        <IconPhoto size={13} /> Open notice to view full size image
+                      </span>
                     </span>
                   ) : null}
                 </span>

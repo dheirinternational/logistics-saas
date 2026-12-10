@@ -100,6 +100,8 @@ const Page: NextPage = () => {
     const [seaLoadingDate, setSeaLoadingDate] = useState("")
     const [seaExpectedArrivalDate, setSeaExpectedArrivalDate] = useState("")
     const [seaVariant, setSeaVariant] = useState<SeaGoodsVariant>("normal_goods")
+    const [packingFee, setPackingFee] = useState("")
+    const [additionalFee, setAdditionalFee] = useState("")
 
     const [airGzManualPrice, setAirGzManualPrice] = useState(false)
     const [airHkManualPrice, setAirHkManualPrice] = useState(false)
@@ -151,6 +153,17 @@ const Page: NextPage = () => {
                 Number(modalSelectedRequest?.sea_cost || 0),
                 pricingConfig,
             )
+        )
+        const existingBreakdown = (modalSelectedRequest as any)?.pricing_breakdown
+        setPackingFee(
+            existingBreakdown?.packingFeeNgn != null && Number(existingBreakdown.packingFeeNgn) > 0
+                ? String(existingBreakdown.packingFeeNgn)
+                : ""
+        )
+        setAdditionalFee(
+            existingBreakdown?.additionalFeeNgn != null && Number(existingBreakdown.additionalFeeNgn) > 0
+                ? String(existingBreakdown.additionalFeeNgn)
+                : ""
         )
 
         setAdminReply(modalSelectedRequest?.admin_reply || "")
@@ -234,6 +247,8 @@ const Page: NextPage = () => {
                               seaVariant,
                           }
                         : undefined,
+                packingFeeNgn: Number(packingFee) || 0,
+                additionalFeeNgn: Number(additionalFee) || 0,
             }),
         [
             pricingConfig,
@@ -253,6 +268,8 @@ const Page: NextPage = () => {
             seaPrice,
             seaExpectedArrivalDate,
             seaVariant,
+            packingFee,
+            additionalFee,
         ],
     )
 
@@ -426,7 +443,9 @@ const Page: NextPage = () => {
         let finalEdd = expectedArrivalDate
 
         if (hasBreakdown) {
-            finalPrice = String(gzCost + hkCost + seaC)
+            const extraPacking = Number(packingFee) || 0
+            const extraAdditional = Number(additionalFee) || 0
+            finalPrice = String(gzCost + hkCost + seaC + extraPacking + extraAdditional)
             finalWeight = String((gzWeight + hkWeight + seaW).toFixed(2))
             finalPieces = String((gzPieces + hkPieces + seaP) || 1)
             finalLd = airGzLoadingDate || airHkLoadingDate || seaLoadingDate || loadingDate
@@ -1220,6 +1239,34 @@ const Page: NextPage = () => {
                             />
                           </div>
 
+                          {/* Optional Packing & Additional Fees */}
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "12px", padding: "12px 14px", borderRadius: "10px", border: "1px solid #e2e8f0", backgroundColor: "#ffffff" }}>
+                            <label className="portal-packages__field">
+                              <span className="portal-packages__field-label">Packing Fee (₦) (Optional)</span>
+                              <input
+                                type="number"
+                                className="dheir-input"
+                                value={packingFee}
+                                onChange={(e) => setPackingFee(e.target.value)}
+                                min={0}
+                                step="any"
+                                placeholder="e.g. 950"
+                              />
+                            </label>
+                            <label className="portal-packages__field">
+                              <span className="portal-packages__field-label">Additional Fee (₦) (Optional)</span>
+                              <input
+                                type="number"
+                                className="dheir-input"
+                                value={additionalFee}
+                                onChange={(e) => setAdditionalFee(e.target.value)}
+                                min={0}
+                                step="any"
+                                placeholder="e.g. 0"
+                              />
+                            </label>
+                          </div>
+
                           {/* Combined Summary */}
                           <div style={{ display: "flex", flexDirection: "column", gap: "8px", padding: "12px 14px", background: "#f1f5f9", borderRadius: "8px", fontSize: "13px", border: "1px solid #cbd5e1" }}>
                             {combinedSnapshot.lines.length > 0 && (
@@ -1240,7 +1287,11 @@ const Page: NextPage = () => {
                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
                               <span><strong>Total Shipping:</strong> {formatNgnAmount(combinedSnapshot.totalFreightNgn)}</span>
                               <span><strong>Total Clearance:</strong> {formatNgnAmount(combinedSnapshot.totalClearanceNgn)}</span>
-                              <span><strong>Total Calculated Price:</strong> ₦{((Number(airGzPrice) || 0) + (Number(airHkPrice) || 0) + (Number(seaPrice) || 0)).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span>
+                              <span><strong>Packing Fee:</strong> {formatNgnAmount(Number(packingFee) || 0)}</span>
+                              {Number(additionalFee) > 0 && (
+                                <span><strong>Additional Fee:</strong> {formatNgnAmount(Number(additionalFee) || 0)}</span>
+                              )}
+                              <span><strong>Naira&apos;s Total Cost:</strong> ₦{((Number(airGzPrice) || 0) + (Number(airHkPrice) || 0) + (Number(seaPrice) || 0) + (Number(packingFee) || 0) + (Number(additionalFee) || 0)).toLocaleString("en-NG", { minimumFractionDigits: 2 })}</span>
                               <span>
                                 <strong>Total Quantity:</strong>{" "}
                                 {[

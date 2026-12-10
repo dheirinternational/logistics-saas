@@ -4,6 +4,7 @@ import { formatWarehouseCopyText } from "@/lib/portal/warehouseAddress"
 import { syncAutomaticShipmentStatuses } from "@/lib/shipments/autoStatus"
 import { ensurePricingBreakdownColumns } from "@/lib/shipments/breakdownDb"
 import { ensureShipmentTimestampColumns } from "@/lib/shipments/sortingDb"
+import { getPortalAnnouncements, type PortalAnnouncement } from "@/lib/portal/announcements"
 
 export type PortalDashboardCounts = {
   waiting_to_be_stored: number
@@ -79,6 +80,7 @@ export type PortalDashboardData = {
   activeShipments: PortalDashboardShipment[]
   recentActivity: PortalDashboardActivityRow[]
   warehouse?: PortalDashboardWarehouse | null
+  announcements: PortalAnnouncement[]
 }
 
 function safeIsoDate(val: any): string | undefined {
@@ -107,7 +109,7 @@ export async function getPortalDashboardData(
   await ensureShipmentTimestampColumns()
   await syncAutomaticShipmentStatuses()
 
-  const [userRes, countsRes, shipmentsRes, activityRes, warehouseRes] = await Promise.all([
+  const [userRes, countsRes, shipmentsRes, activityRes, warehouseRes, announcements] = await Promise.all([
     pool.query(
       `
       SELECT u.first_name, u.last_name, u.phone, u.profile_img, c.code
@@ -253,6 +255,7 @@ export async function getPortalDashboardData(
       LIMIT 1
       `,
     ),
+    getPortalAnnouncements(),
   ])
 
   const user = userRes.rows[0] ?? {}
@@ -377,5 +380,6 @@ export async function getPortalDashboardData(
     activeShipments,
     recentActivity,
     warehouse,
+    announcements,
   }
 }

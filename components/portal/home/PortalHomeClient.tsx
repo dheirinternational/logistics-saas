@@ -12,6 +12,7 @@ import { PortalMobileUserCard } from "@/components/portal/home/PortalMobileUserC
 import { PortalWorkflowStatusGrid } from "@/components/portal/home/PortalWorkflowStatusGrid"
 import { PortalHomeTrackingSnippet } from "@/components/portal/home/PortalHomeTrackingSnippet"
 import { PortalAnnouncementTicker } from "@/components/portal/home/PortalAnnouncementTicker"
+import { PortalNoticeBoardModal } from "@/components/portal/home/PortalNoticeBoardModal"
 import { PortalHomeWarehouseCard } from "@/components/portal/home/PortalHomeWarehouseCard"
 import type { PortalDashboardData } from "@/lib/portal/dashboard"
 import {
@@ -33,6 +34,15 @@ function tabFromHash(): PortalHomeTab {
 
 export function PortalHomeClient({ data }: PortalHomeClientProps) {
   const [tab, setTab] = useState<PortalHomeTab>("overview")
+  const [noticeBoardOpen, setNoticeBoardOpen] = useState(false)
+
+  const announcements = data.announcements ?? []
+  const popupNotices = announcements.filter((a) => a.isPopup !== false)
+  const latestNotice = popupNotices[0] ?? announcements[0] ?? null
+
+  const openNoticeBoard = useCallback(() => {
+    setNoticeBoardOpen(true)
+  }, [])
 
   useEffect(() => {
     setTab(tabFromHash())
@@ -60,7 +70,18 @@ export function PortalHomeClient({ data }: PortalHomeClientProps) {
       />
 
       {/* Flight Schedule / News Ticker */}
-      <PortalAnnouncementTicker />
+      <PortalAnnouncementTicker
+        latestNotice={latestNotice}
+        noticeCount={popupNotices.length}
+        onOpenNoticeBoard={popupNotices.length > 0 ? openNoticeBoard : undefined}
+      />
+
+      <PortalNoticeBoardModal
+        announcements={announcements}
+        open={noticeBoardOpen}
+        onClose={() => setNoticeBoardOpen(false)}
+        onAutoOpen={openNoticeBoard}
+      />
 
       {/* Mobile 4-Column Workflow Status Grid */}
       <div className="md:hidden block">
