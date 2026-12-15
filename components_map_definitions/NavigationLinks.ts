@@ -3,6 +3,7 @@ import {
   IconBox,
   IconBuildingStore,
   IconBuildingWarehouse,
+  IconCalculator,
   IconCash,
   IconCurrencyNaira,
   IconLayoutDashboard,
@@ -94,6 +95,11 @@ export const navLinks: NavLink[] = [
     name: "Delivery Zones",
     path: "/admin/delivery_zones",
     icon: IconMapPin,
+  },
+  {
+    name: "Shipping Quote",
+    path: "/admin/quote",
+    icon: IconCalculator,
   },
   {
     name: "Pricing List",

@@ -1,233 +1,137 @@
-import type { MoneyExchangeRate } from "@/lib/portal/quote/types"
-import { AirPricingTemplate } from "@/types/entityTypeDef"
+import type { MoneyExchangeRate, QuoteResult, QuoteResultLine } from "@/lib/portal/quote/types"
+import type { ExpressPricingTemplate } from "@/types/entityTypeDef"
 import { toast } from "@/lib/ui/toast"
 
-
-//      {
-//       id: 1,
-//       name: 'phone',
-//       price: '20.50',
-//       clearance: '1200.00',
-//       duration_type: 'days',
-//       min_duration: 3,
-//       max_duration: 5
-//     },
-//     {
-//       id: 2,
-//       name: 'laptop',
-//       price: '35.80',
-//       clearance: '1200.00',
-//       duration_type: 'days',
-//       min_duration: 3,
-//       max_duration: 5
-//     },
-//     {
-//       id: 3,
-//       name: 'tablet_below_1kg',
-//       price: '25.50',
-//       clearance: '1200.00',
-//       duration_type: 'days',
-//       min_duration: 3,
-//       max_duration: 5
-//     },
-//     {
-//       id: 4,
-//       name: 'tablet_above_1kg',
-//       price: '25.50',
-//       clearance: '1200.00',
-//       duration_type: 'days',
-//       min_duration: 3,
-//       max_duration: 5
-//     },
-//     {
-//       id: 5,
-//       name: 'items_above_20kg',
-//       price: '14.00',
-//       clearance: '1600.00',
-//       duration_type: 'days',
-//       min_duration: 3,
-//       max_duration: 5
-//     },
-//     {
-//       id: 6,
-//       name: 'items_below_20kg',
-//       price: '16.00',
-//       clearance: '1600.00',
-//       duration_type: 'days',
-//       min_duration: 3,
-//       max_duration: 5
-//     }
-//   ]
-
 type ItemCartType = {
-    id: number
-    name: string
-    weight: number
-    numberOfItems: number
+  id: number
+  name: string
+  weight: number
+  unit?: "kg" | "cbm"
+  numberOfItems: number
 }
 
-type QuotationResultType = {
-    itemName: string
-    price: string
-    clearanceFee: string
-    expectedDeliveryWindow: string
-    quantity: number
+const EXPRESS_WEIGHT_BASED_NAMES = new Set([
+  "items_above_20kg",
+  "items_below_20kg",
+])
+
+const EXPRESS_DISPLAY_ORDER = [
+  "items_below_20kg",
+  "items_above_20kg",
+  "phone",
+  "laptop",
+  "tablet_below_1kg",
+  "tablet_above_1kg",
+] as const
+
+export function isWeightBasedExpressCategory(name: string | undefined | null): boolean {
+  if (!name) return false
+  return EXPRESS_WEIGHT_BASED_NAMES.has(name.trim().toLowerCase())
 }
 
-type QuotationState = {
-    goods: QuotationResultType[]
-    totalPrice: string
+export function computeExpressShippingQuotation(
+  itemCart: ItemCartType[],
+  templates: ExpressPricingTemplate[],
+  nairaPerUsd: number,
+): QuoteResult {
+  const byName = new Map<string, ExpressPricingTemplate>()
+  for (const tpl of templates) {
+    if (tpl?.name) {
+      byName.set(String(tpl.name).trim().toLowerCase(), tpl)
+    }
+  }
+
+  const orderedNames = Array.from(
+    new Set([
+      ...EXPRESS_DISPLAY_ORDER,
+      ...templates.map((t) => String(t.name).trim().toLowerCase()),
+    ]),
+  )
+
+  const goods: QuoteResultLine[] = []
+  let totalUsd = 0
+
+  for (const name of orderedNames) {
+    const tpl = byName.get(name)
+    if (!tpl) continue
+
+    const matched = itemCart.filter(
+      (item) => String(item.name || "").trim().toLowerCase() === name,
+    )
+    const quantity = matched.reduce(
+      (acc, item) => acc + Math.max(0, Number(item.numberOfItems) || 0),
+      0,
+    )
+
+    const isWeightBased = isWeightBasedExpressCategory(name)
+    const totalWeight = isWeightBased
+      ? matched.reduce(
+          (acc, item) =>
+            acc +
+            Math.max(0, Number(item.weight) || 0) *
+              Math.max(0, Number(item.numberOfItems) || 0),
+          0,
+        )
+      : 0
+
+    const billableUnits = isWeightBased ? totalWeight : quantity
+    const unitPriceUsd = Number(tpl.price) || 0
+    const unitClearanceNgn = Number(tpl.clearance) || 0
+
+    const shippingUsd = billableUnits * unitPriceUsd
+    const clearanceNgn = billableUnits * unitClearanceNgn
+    const clearanceUsd = nairaPerUsd > 0 ? clearanceNgn / nairaPerUsd : 0
+
+    totalUsd += shippingUsd + clearanceUsd
+
+    goods.push({
+      itemName: name,
+      price: shippingUsd.toFixed(2),
+      clearanceFee: clearanceNgn.toFixed(2),
+      expectedDeliveryWindow: `${tpl.min_duration} - ${tpl.max_duration} ${tpl.duration_type}`,
+      quantity,
+      ...(isWeightBased ? { totalWeight: Number(totalWeight.toFixed(2)), unit: "kg" as const } : {}),
+    })
+  }
+
+  return {
+    goods,
+    totalPrice: totalUsd.toFixed(2),
+  }
 }
-
-const PAYMENT_GATEWAY_FEE_RATE = 1.5
-
 
 export const generateExpressShippingQuotation = async (itemCart: ItemCartType[]) => {
-    
-    try{
-        const res = await fetch(`/api/pricing_template/express`, { cache: "no-store" })
-        const result = await res.json()
+  try {
+    const [res, moneyRatesRes] = await Promise.all([
+      fetch(`/api/pricing_template/express`, { cache: "no-store" }),
+      fetch(`/api/money-exchange-rate`, { cache: "no-store" }),
+    ])
 
-        const moneyRatesRes = await fetch(`/api/money-exchange-rate`, { cache: "no-store" })
-        const moneyRatesResult = await moneyRatesRes.json()
+    const [result, moneyRatesResult] = await Promise.all([
+      res.json(),
+      moneyRatesRes.json(),
+    ])
 
-        if(!res.ok){
-            toast.error(result.message)
-            return
-        }
-
-        if (!moneyRatesRes.ok){
-            toast.error(moneyRatesResult.message)
-            return
-        }
-
-        const moneyRatesData: MoneyExchangeRate =
-            moneyRatesResult.data?.find((r: MoneyExchangeRate) => r.name === "dollar_to_naira") ??
-            moneyRatesResult.data[0]
-        
-
-
-        const phone: ItemCartType[] = []
-        const laptop: ItemCartType[]  = []
-        const tablet_below_1kg: ItemCartType[]  = []
-        const tablet_above_1kg: ItemCartType[]  = []
-        const items_above_20kg: ItemCartType[]  = []
-        const items_below_20kg: ItemCartType[]  = []
-
-        itemCart.forEach( item => {
-            if(item.name === "phone"){
-                phone.push(item)
-            }else if(item.name === "laptop"){
-                laptop.push(item)
-            }else if(item.name === "tablet_below_1kg"){
-                tablet_below_1kg.push(item)
-            }else if(item.name === "tablet_above_1kg"){
-                tablet_above_1kg.push(item)
-            }else if(item.name === "items_above_20kg"){
-                items_above_20kg.push(item)
-            }else if(item.name === "items_below_20kg"){
-                items_below_20kg.push(item)
-            }
-        })
-
-        // Variants Template Assignment
-        const phone_template: AirPricingTemplate = result.data[0]
-        const laptop_template: AirPricingTemplate = result.data[1]
-        const tablet_below_1kg_template: AirPricingTemplate = result.data[2]
-        const tablet_above_1kg_template: AirPricingTemplate = result.data[3]
-        const items_above_20kg_template: AirPricingTemplate = result.data[4]
-        const items_below_20kg_template: AirPricingTemplate = result.data[5]
-
-
-        // Price Calculation
-        const phone_price = phone.reduce((acc, item) => acc + (item.numberOfItems * phone_template.price), 0)
-        const laptop_price = laptop.reduce((acc, item) => acc + (item.numberOfItems * laptop_template.price), 0)
-        const tablet_below_1kg_price = tablet_below_1kg.reduce((acc, item) => acc + (item.numberOfItems * tablet_below_1kg_template.price), 0)
-        const tablet_above_1kg_price = tablet_above_1kg.reduce((acc, item) => acc + (item.numberOfItems * tablet_above_1kg_template.price), 0)
-        const items_above_20kg_price = items_above_20kg.reduce((acc, item) => acc + (item.numberOfItems * items_above_20kg_template.price), 0)
-        const items_below_20kg_price = items_below_20kg.reduce((acc, item) => acc + (item.numberOfItems * items_below_20kg_template.price), 0)
-
-
-        //  Clearance Fee Calculation
-        const phone_clearance_fee = phone.reduce((acc, item) => acc + (item.numberOfItems * phone_template.clearance), 0)
-        const laptop_clearance_fee = laptop.reduce((acc, item) => acc + (item.numberOfItems * laptop_template.clearance), 0)
-        const tablet_below_1kg_clearance_fee = tablet_below_1kg.reduce((acc, item) => acc + (item.numberOfItems * tablet_below_1kg_template.clearance), 0)
-        const tablet_above_1kg_clearance_fee = tablet_above_1kg.reduce((acc, item) => acc + (item.numberOfItems * tablet_above_1kg_template.clearance), 0)
-        const items_above_20kg_clearance_fee = items_above_20kg.reduce((acc, item) => acc + (item.numberOfItems * items_above_20kg_template.clearance), 0)
-        const items_below_20kg_clearance_fee = items_below_20kg.reduce((acc, item) => acc + (item.numberOfItems * items_below_20kg_template.clearance), 0)
-        
-
-        //  Delivery Window Calculation 
-
-        const phone_delivery_window = phone_template.min_duration + " - " + phone_template.max_duration + " " + phone_template.duration_type    
-        const laptop_delivery_window = laptop_template.min_duration + " - " + laptop_template.max_duration + " " + laptop_template.duration_type
-        const tablet_below_1kg_delivery_window = tablet_below_1kg_template.min_duration + " - " + tablet_below_1kg_template.max_duration + " " + tablet_below_1kg_template.duration_type
-        const tablet_above_1kg_delivery_window = tablet_above_1kg_template.min_duration + " - " + tablet_above_1kg_template.max_duration + " " + tablet_above_1kg_template.duration_type
-        const items_above_20kg_delivery_window = items_above_20kg_template.min_duration + " - " + items_above_20kg_template.max_duration + " " + items_above_20kg_template.duration_type
-        const items_below_20kg_delivery_window = items_below_20kg_template.min_duration + " - " + items_below_20kg_template.max_duration + " " + items_below_20kg_template.duration_type
-
-        
-        const priceSubtotal = phone_price + laptop_price + tablet_below_1kg_price + tablet_above_1kg_price + items_above_20kg_price + items_below_20kg_price + (phone_clearance_fee / moneyRatesData.currency_two) + (laptop_clearance_fee / moneyRatesData.currency_two) + (tablet_below_1kg_clearance_fee / moneyRatesData.currency_two) + (tablet_above_1kg_clearance_fee) / (moneyRatesData.currency_two) + (items_above_20kg_clearance_fee / moneyRatesData.currency_two) + (items_below_20kg_clearance_fee / moneyRatesData.currency_two)
-
-        // Total Price Calculation
-        const total_price = priceSubtotal
-
-        // Final Quotation Object Construction
-
-        const quotation : QuotationState = {
-            goods: [
-                {
-                    itemName: "phone",
-                    price: phone_price.toFixed(2),
-                    clearanceFee: phone_clearance_fee.toFixed(2),
-                    expectedDeliveryWindow: phone_delivery_window,
-                    quantity: phone.reduce((acc, item) => acc + item.numberOfItems, 0)
-                },
-                {
-                    itemName: "laptop",
-                    price: laptop_price.toFixed(2),
-                    clearanceFee: laptop_clearance_fee.toFixed(2),
-                    expectedDeliveryWindow: laptop_delivery_window,
-                    quantity: laptop.reduce((acc, item) => acc + item.numberOfItems, 0) 
-                },
-                {
-                    itemName: "tablet_below_1kg",
-                    price: tablet_below_1kg_price.toFixed(2),
-                    clearanceFee: tablet_below_1kg_clearance_fee.toFixed(2),
-                    expectedDeliveryWindow: tablet_below_1kg_delivery_window,
-                    quantity: tablet_below_1kg.reduce((acc, item) => acc + item.numberOfItems, 0) 
-                },
-                {
-                    itemName: "tablet_above_1kg",
-                    price: tablet_above_1kg_price.toFixed(2),
-                    clearanceFee: tablet_above_1kg_clearance_fee.toFixed(2),
-                    expectedDeliveryWindow: tablet_above_1kg_delivery_window,
-                    quantity: tablet_above_1kg.reduce((acc, item) => acc + item.numberOfItems, 0)
-                },
-                {
-                    itemName: "items_above_20kg",
-                    price: items_above_20kg_price.toFixed(2),
-                    clearanceFee: items_above_20kg_clearance_fee.toFixed(2),
-                    expectedDeliveryWindow: items_above_20kg_delivery_window,
-                    quantity: items_above_20kg.reduce((acc, item) => acc + item.numberOfItems, 0)
-                },
-                {
-                    itemName: "items_below_20kg",
-                    price: items_below_20kg_price.toFixed(2),
-                    clearanceFee: items_below_20kg_clearance_fee.toFixed(2),
-                    expectedDeliveryWindow: items_below_20kg_delivery_window,
-                    quantity: items_below_20kg.reduce((acc, item) => acc + item.numberOfItems, 0)
-                }
-            ],
-            totalPrice: total_price.toFixed(2)     
-        }
-
-        return quotation
-
+    if (!res.ok) {
+      toast.error(result.message || "Could not load express rates")
+      return
     }
-    catch(err){
-        toast.error("Error Getting Air shipping Quotation")
-        console.error("Error Getting Air shipping Quotation", err)
+
+    if (!moneyRatesRes.ok) {
+      toast.error(moneyRatesResult.message || "Could not load exchange rates")
+      return
     }
+
+    const moneyRatesData: MoneyExchangeRate | undefined =
+      moneyRatesResult.data?.find((r: MoneyExchangeRate) => r.name === "dollar_to_naira") ??
+      moneyRatesResult.data?.[0]
+
+    const nairaPerUsd = Number(moneyRatesData?.currency_two) || 1500
+    const templates: ExpressPricingTemplate[] = Array.isArray(result.data) ? result.data : []
+
+    return computeExpressShippingQuotation(itemCart, templates, nairaPerUsd)
+  } catch (err) {
+    toast.error("Error Getting Express shipping Quotation")
+    console.error("Error Getting Express shipping Quotation", err)
+  }
 }
-

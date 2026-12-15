@@ -16,7 +16,8 @@ import type {
 import { generateAirShippingQuotation } from "@/lib/calculators/generateAirShippingQuotation"
 import { generateExpressShippingQuotation } from "@/lib/calculators/generateExpressShippingQuotation"
 import { generateSeaShippingQuotation } from "@/lib/calculators/generateSeaShippingQuotation"
-import { IconPlane, IconShip, IconTruck } from "@tabler/icons-react"
+import { IconCopy, IconPlane, IconSettings, IconShip, IconTruck } from "@tabler/icons-react"
+import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { DHEIRLoader } from "@/components/ui/DHEIRLoader"
 import { toast } from "@/lib/ui/toast"
@@ -32,17 +33,35 @@ const CHANNELS: {
   { id: "express", label: "Express", icon: IconTruck },
 ]
 
-export function PortalQuotePage() {
+function formatChannelLabel(channel: QuoteChannel): string {
+  switch (channel) {
+    case "air_gz":
+      return "Air GZ"
+    case "air_hk":
+      return "Air HK"
+    case "sea":
+      return "Sea"
+    case "express":
+      return "Express"
+  }
+}
+
+type PortalQuotePageProps = {
+  mode?: "customer" | "admin"
+}
+
+export function PortalQuotePage({ mode = "customer" }: PortalQuotePageProps) {
+  const isAdmin = mode === "admin"
   const [channel, setChannel] = useState<QuoteChannel>("air_gz")
   const [itemCart, setItemCart] = useState<QuoteItemCart[]>([])
   const [quotation, setQuotation] = useState<QuoteResult | null>(null)
   const [rates, setRates] = useState<MoneyExchangeRate[]>([])
-  const [currency, setCurrency] = useState<QuoteCurrency>("Dollar")
+  const [currency, setCurrency] = useState<QuoteCurrency>(isAdmin ? "Naira" : "Dollar")
   const [loadingQuote, setLoadingQuote] = useState(false)
   const [loadingRates, setLoadingRates] = useState(true)
 
   const dollarRateRow = rates.find((r) => r.name === "dollar_to_naira") ?? rates[0]
-  const nairaRate = dollarRateRow?.currency_two ?? 0
+  const nairaRate = Number(dollarRateRow?.currency_two) || 0
 
   useEffect(() => {
     fetch("/api/money-exchange-rate", { cache: "no-store" })
@@ -121,17 +140,81 @@ export function PortalQuotePage() {
     )
   }, [quotation, currency, nairaRate, convertToNaira])
 
+  const activeGoods = useMemo(
+    () => (quotation ? quotation.goods.filter((g) => g.quantity > 0) : []),
+    [quotation],
+  )
+
+  const handleCopyEstimate = async () => {
+    if (!quotation || activeGoods.length === 0) return
+    const lines: string[] = [
+      `D_HEIR International Shipping Estimate (${formatChannelLabel(channel)})`,
+      ...(channel !== "sea" && nairaRate > 0 ? [`Exchange rate: $1 = ₦${nairaRate.toLocaleString("en-NG")}`] : []),
+      "",
+    ]
+
+    for (const good of activeGoods) {
+      const unitLabel =
+        good.totalWeight && good.totalWeight > 0
+          ? `${good.totalWeight} ${good.unit === "cbm" ? "CBM" : "kg"}`
+          : `${good.quantity} ${good.quantity === 1 ? "item" : "items"}`
+      const priceText = formatMoney(good.price, currency, nairaRate, convertToNaira)
+      const clearanceText =
+        Number(good.clearanceFee) === 0
+          ? "Clearance included"
+          : `Clearance: ₦${Number(good.clearanceFee).toLocaleString("en-NG")}`
+      lines.push(
+        `${formatGoodLabel(good.itemName)} (${unitLabel}): ${priceText} | ${clearanceText} | Est. delivery: ${good.expectedDeliveryWindow}`,
+      )
+    }
+
+    lines.push("")
+    lines.push(`Estimated Total: ${totalDisplay}`)
+    if (channel !== "sea" && nairaRate > 0) {
+      const otherCurrency: QuoteCurrency = currency === "Naira" ? "Dollar" : "Naira"
+      const otherText = formatMoney(
+        quotation.totalPrice,
+        otherCurrency,
+        nairaRate,
+        otherCurrency === "Naira",
+      )
+      lines.push(`Equivalent (${otherCurrency === "Naira" ? "NGN" : "USD"}): ${otherText}`)
+    }
+
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"))
+      toast.success("Shipping quote copied to clipboard")
+    } catch {
+      toast.error("Could not copy estimate")
+    }
+  }
+
   return (
     <div className="portal-quote">
       <PortalQuotePageHeader
-        title="Get a quote"
-        description="Estimate shipping from China to Nigeria before you buy. Add items, pick air, sea, or express, and see a live total."
+        title={isAdmin ? "Shipping quote calculator" : "Get a quote"}
+        description={
+          isAdmin
+            ? "Calculate instant Air, Sea, and Express shipping estimates for customers using live pricing rates."
+            : "Estimate shipping from China to Nigeria before you buy. Add items, pick air, sea, or express, and see a live total."
+        }
         action={
           <div className="portal-quote__header-actions">
-            <PortalPolicyInfoButton
-              policy={LOGISTICS_SHIPPING_POLICY}
-              label="Shipping and waybill policy"
-            />
+            {isAdmin ? (
+              <Link
+                href="/admin/pricing_list"
+                className="portal-home__btn portal-home__btn--secondary"
+                style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+              >
+                <IconSettings size={16} stroke={1.6} />
+                Pricing list
+              </Link>
+            ) : (
+              <PortalPolicyInfoButton
+                policy={LOGISTICS_SHIPPING_POLICY}
+                label="Shipping and waybill policy"
+              />
+            )}
             <PortalQuoteInfoPanel />
           </div>
         }
@@ -206,13 +289,13 @@ export function PortalQuotePage() {
                       {formatGoodLabel(item.name)}
                     </p>
                     <p className="portal-quote__cart-meta">
-                      {channel !== "express" && (
+                      {item.weight > 0 ? (
                         <>
                           {item.weight}
                           {item.unit === "cbm" ? " CBM" : " kg"}
                           {" · "}
                         </>
-                      )}
+                      ) : null}
                       {item.numberOfItems}{" "}
                       {item.numberOfItems === 1 ? "item" : "items"}
                     </p>
@@ -237,39 +320,40 @@ export function PortalQuotePage() {
               ) : null}
             </div>
             <p className="portal-quote__receipt-channel">
-              Channel: {channel.charAt(0).toUpperCase() + channel.slice(1)}
+              Channel: {formatChannelLabel(channel)}
             </p>
 
             <div className="portal-quote__receipt-lines">
-              {!quotation || quotation.goods.every((g) => g.quantity === 0) ? (
+              {!quotation || activeGoods.length === 0 ? (
                 <p className="portal-quote__empty">No quotation yet.</p>
               ) : (
-                quotation.goods
-                  .filter((g) => g.quantity > 0)
-                  .map((good) => (
-                    <article key={good.itemName} className="portal-quote__line">
-                      <p className="portal-quote__line-name">
-                        {formatGoodLabel(good.itemName)} × {good.quantity}
-                      </p>
-                      <p>
-                        Price:{" "}
-                        {formatMoney(
-                          good.price,
-                          currency,
-                          nairaRate,
-                          convertToNaira,
-                        )}
-                      </p>
-                      <p>
-                        {good.clearanceFee === "0.00"
-                          ? "Clearance included in price"
-                          : `Clearance: ₦${Number(good.clearanceFee).toLocaleString()}`}
-                      </p>
-                      <p className="portal-quote__line-delivery">
-                        {good.expectedDeliveryWindow}
-                      </p>
-                    </article>
-                  ))
+                activeGoods.map((good) => (
+                  <article key={good.itemName} className="portal-quote__line">
+                    <p className="portal-quote__line-name">
+                      {formatGoodLabel(good.itemName)}
+                      {good.totalWeight && good.totalWeight > 0
+                        ? ` · ${good.totalWeight} ${good.unit === "cbm" ? "CBM" : "kg"}`
+                        : ` × ${good.quantity}`}
+                    </p>
+                    <p>
+                      Price:{" "}
+                      {formatMoney(
+                        good.price,
+                        currency,
+                        nairaRate,
+                        convertToNaira,
+                      )}
+                    </p>
+                    <p>
+                      {Number(good.clearanceFee) === 0
+                        ? "Clearance included in price"
+                        : `Clearance: ₦${Number(good.clearanceFee).toLocaleString()}`}
+                    </p>
+                    <p className="portal-quote__line-delivery">
+                      {good.expectedDeliveryWindow}
+                    </p>
+                  </article>
+                ))
               )}
             </div>
 
@@ -278,9 +362,28 @@ export function PortalQuotePage() {
               <strong>{totalDisplay}</strong>
             </div>
 
+            {isAdmin && quotation && activeGoods.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => void handleCopyEstimate()}
+                className="portal-quote__btn-primary portal-quote__btn-primary--block"
+                style={{
+                  marginTop: "12px",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                }}
+              >
+                <IconCopy size={16} stroke={1.8} />
+                Copy quote for customer
+              </button>
+            ) : null}
+
             <p className="portal-quote__disclaimer">
-              Estimate only. Final cost is confirmed when you register packages
-              and request shipment in your account.
+              {isAdmin
+                ? "Live estimate calculated from current Pricing List rates and exchange rate."
+                : "Estimate only. Final cost is confirmed when you register packages and request shipment in your account."}
             </p>
           </div>
         </section>

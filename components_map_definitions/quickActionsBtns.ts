@@ -1,5 +1,6 @@
 import type { TablerIcon } from "@tabler/icons-react"
 import {
+  IconCalculator,
   IconShoppingCart,
   IconTruck,
   IconUsers,
@@ -26,5 +27,10 @@ export const buttonsProps: props[] = [
     title: "Orders",
     icon: IconShoppingCart,
     link: "/admin/orders",
+  },
+  {
+    title: "Shipping Quote",
+    icon: IconCalculator,
+    link: "/admin/quote",
   },
 ]

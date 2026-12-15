@@ -12,6 +12,8 @@ export type QuoteResultLine = {
   clearanceFee: string
   expectedDeliveryWindow: string
   quantity: number
+  totalWeight?: number
+  unit?: "kg" | "cbm"
 }
 
 export type QuoteResult = {

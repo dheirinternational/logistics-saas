@@ -49,6 +49,7 @@ export function getStaffAllowedRoutes(subRole: StaffSubRole): string[] {
       "/admin/payments/confirmations",
       "/admin/payments/summary",
       "/admin/delivery_zones",
+      "/admin/quote",
       "/admin/pricing_list",
       "/admin/inbox",
       "/admin/profile",
@@ -60,6 +61,7 @@ export function getStaffAllowedRoutes(subRole: StaffSubRole): string[] {
       "/admin",               // Dashboard (overview & announcements)
       "/admin/shipments",     // Shipments viewer
       "/admin/procurement",   // Procurement
+      "/admin/quote",         // Shipping Quote calculator
       "/admin/inbox",         // Inbox
       "/admin/profile",
     ]
@@ -70,6 +72,7 @@ export function getStaffAllowedRoutes(subRole: StaffSubRole): string[] {
       "/admin",               // Dashboard
       "/admin/users",         // Users
       "/admin/procurement",   // Procurement
+      "/admin/quote",         // Shipping Quote calculator
       "/admin/inbox",         // Inbox
       "/admin/profile",
     ]
