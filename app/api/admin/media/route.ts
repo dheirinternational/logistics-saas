@@ -5,6 +5,7 @@ export const maxDuration = 60
 
 import { databaseErrorResponse, DatabaseUnavailableError } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { hasStaffPermission } from "@/lib/rbac/permissions"
 import { buildMediaLibraryPath } from "@/lib/media/adminMedia"
 import {
   countMediaAssetReferences,
@@ -41,7 +42,7 @@ async function requireAdminSession() {
     }
   }
 
-  if (session.role !== "admin") {
+  if (!hasStaffPermission(session, "media:manage")) {
     return {
       ok: false as const,
       response: NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 }),

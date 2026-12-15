@@ -1,6 +1,6 @@
 import { dbQuery } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
-import { hasStaffPermission } from "@/lib/rbac/permissions"
+import { isSuperAdmin } from "@/lib/rbac/permissions"
 import { NextResponse } from "next/server"
 
 export type PaymentMethodKind = "paystack" | "bank_transfer" | "manual" | "unpaid"
@@ -13,7 +13,7 @@ export async function GET() {
       return NextResponse.json({ message: "Unauthorized", success: false }, { status: 401 })
     }
 
-    if (!hasStaffPermission(session, "payments:manage")) {
+    if (!isSuperAdmin(session)) {
       return NextResponse.json({ message: "Forbidden", success: false }, { status: 403 })
     }
 

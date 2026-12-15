@@ -1,14 +1,21 @@
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { hasStaffPermission } from "@/lib/rbac/permissions"
 import { NextResponse } from "next/server"
 
 export async function GET() {
   try {
     const session = await getSession()
-    if (!session || session.role !== "admin") {
+    if (!session) {
       return NextResponse.json(
         { success: false, message: "Unauthorized" },
         { status: 401 }
+      )
+    }
+    if (!hasStaffPermission(session, "packages:read")) {
+      return NextResponse.json(
+        { success: false, message: "Forbidden" },
+        { status: 403 }
       )
     }
 

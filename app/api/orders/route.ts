@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { isSuperAdmin } from "@/lib/rbac/permissions"
 import { NextResponse } from "next/server"
 
 
@@ -14,7 +15,7 @@ export async function GET(){
             }, {status: 401})
         }
 
-        if(session.role !== "admin"){
+        if(!isSuperAdmin(session)){
             return NextResponse.json({
                 success: false,
                 messgae: "Forbidden"

@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { isSuperAdmin } from "@/lib/rbac/permissions"
 import { isValidOrderStatus } from "@/lib/portal/orderStatus"
 import { NextResponse } from "next/server"
 
@@ -55,7 +56,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         if (!session) {
             return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 })
         }
-        if (session.role !== "admin") {
+        if (!isSuperAdmin(session)) {
             return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 })
         }
 
@@ -116,7 +117,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
         if (!session) {
             return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 })
         }
-        if (session.role !== "admin") {
+        if (!isSuperAdmin(session)) {
             return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 })
         }
 

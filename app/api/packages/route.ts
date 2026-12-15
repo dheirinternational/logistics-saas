@@ -3,6 +3,7 @@ export const revalidate = 0
 
 import { databaseErrorResponse, dbQuery, pool } from "@/lib/db/db";
 import { getSession } from "@/lib/db/session";
+import { hasStaffPermission } from "@/lib/rbac/permissions";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { notifyTelegramPackageInbound } from "@/lib/notifications/telegram";
 import { linkPackageMediaAssets, parsePackageMediaAssetIds } from "@/lib/packages/linkPackageMedia";
@@ -24,9 +25,7 @@ export async function POST(req: NextRequest){
             }, {status: 401})
         }
 
-        const { role } = session
-
-        if (role !== "admin"){
+        if (!hasStaffPermission(session, "packages:manage")){
             return NextResponse.json({
                 success: false, 
                 message: "FORBIDDEN!"

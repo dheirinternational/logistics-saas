@@ -3,7 +3,7 @@ export const revalidate = 0
 
 import { databaseErrorResponse, pool } from "@/lib/db/db";
 import { getSession } from "@/lib/db/session";
-import { isAdminOrStaff } from "@/lib/rbac/permissions";
+import { hasStaffPermission, isAdminOrStaff } from "@/lib/rbac/permissions";
 import { generateTrackingNumber } from "@/lib/generators/generateTrackingNumber";
 import { linkMediaAssetsToShipment } from "@/lib/media/mediaAssets";
 import { sendPushToUsers } from "@/lib/notifications/push";
@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
             }, { status: 401 });
         }
 
-        if (session.role !== "admin") {
+        if (!hasStaffPermission(session, "shipments:manage")) {
             return NextResponse.json({
                 success: false,
                 message: "Forbidden"

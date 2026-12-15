@@ -3,7 +3,7 @@ export const revalidate = 0
 
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
-import { hasStaffPermission, isAdminOrStaff } from "@/lib/rbac/permissions"
+import { isSuperAdmin } from "@/lib/rbac/permissions"
 import { NextRequest, NextResponse } from "next/server"
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
@@ -108,7 +108,7 @@ export const GET = async () => {
 export const POST = async (req: NextRequest) => {
   try {
     const session = await getSession()
-    if (!session || !isAdminOrStaff(session) || !hasStaffPermission(session, "pricing:manage")) {
+    if (!session || !isSuperAdmin(session)) {
       return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 })
     }
 

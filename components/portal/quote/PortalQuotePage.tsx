@@ -48,9 +48,13 @@ function formatChannelLabel(channel: QuoteChannel): string {
 
 type PortalQuotePageProps = {
   mode?: "customer" | "admin"
+  canManagePricing?: boolean
 }
 
-export function PortalQuotePage({ mode = "customer" }: PortalQuotePageProps) {
+export function PortalQuotePage({
+  mode = "customer",
+  canManagePricing = false,
+}: PortalQuotePageProps) {
   const isAdmin = mode === "admin"
   const [channel, setChannel] = useState<QuoteChannel>("air_gz")
   const [itemCart, setItemCart] = useState<QuoteItemCart[]>([])
@@ -201,14 +205,16 @@ export function PortalQuotePage({ mode = "customer" }: PortalQuotePageProps) {
         action={
           <div className="portal-quote__header-actions">
             {isAdmin ? (
-              <Link
-                href="/admin/pricing_list"
-                className="portal-home__btn portal-home__btn--secondary"
-                style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
-              >
-                <IconSettings size={16} stroke={1.6} />
-                Pricing list
-              </Link>
+              canManagePricing ? (
+                <Link
+                  href="/admin/pricing_list"
+                  className="portal-home__btn portal-home__btn--secondary"
+                  style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+                >
+                  <IconSettings size={16} stroke={1.6} />
+                  Pricing list
+                </Link>
+              ) : null
             ) : (
               <PortalPolicyInfoButton
                 policy={LOGISTICS_SHIPPING_POLICY}

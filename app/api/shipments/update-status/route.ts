@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db/db";
 import { getSession } from "@/lib/db/session";
+import { hasStaffPermission } from "@/lib/rbac/permissions";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { syncPackagesForShipmentStatus } from "@/lib/shipments/syncShipmentPackages";
 import { ensureShipmentAutoStatusColumn } from "@/lib/shipments/autoStatus";
@@ -20,7 +21,7 @@ export async function PUT(req: NextRequest){
             }, {status: 401})
         }
 
-        if(session.role !== "admin"){
+        if(!hasStaffPermission(session, "shipments:manage")){
             return NextResponse.json({
                 success: false,
                 message: "Forbidden"

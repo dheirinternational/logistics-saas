@@ -2,6 +2,7 @@ import { Header } from "@/components/admin/Header";
 import { SideBar } from "@/components/admin/side_bar/SideBar";
 import { DatabaseUnavailableError } from "@/lib/db/db";
 import { getSession } from "@/lib/db/session";
+import { resolveStaffSubRole } from "@/lib/rbac/permissions";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -53,7 +54,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     redirect("/auth/login")
   }
 
-  const staffRole = (session.staff_role as any) || (session.role === "admin" ? "super_admin" : undefined)
+  const staffRole = resolveStaffSubRole(session)
 
   return (
     <div className="admin-shell">

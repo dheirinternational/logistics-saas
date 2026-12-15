@@ -28,12 +28,14 @@ export const SideBar = ({ staffRole }: SideBarProps) => {
   useEffect(() => {
     let isMounted = true
 
+    const isSuper = staffRole === "super_admin"
+
     const fetchBadges = async () => {
       try {
         const [ordersRes, shipmentsRes, manualPaymentsRes, inboxRes, procurementRes] = await Promise.all([
-          fetch("/api/orders/count", { credentials: "include" }),
+          isSuper ? fetch("/api/orders/count", { credentials: "include" }) : Promise.resolve(null),
           fetch("/api/shipments/count", { credentials: "include" }),
-          fetch("/api/manual-payments/admin/count", { credentials: "include" }),
+          isSuper ? fetch("/api/manual-payments/admin/count", { credentials: "include" }) : Promise.resolve(null),
           fetch("/api/inbox/unread-count?scope=admin", {
             credentials: "include",
             cache: "no-store",
@@ -43,7 +45,7 @@ export const SideBar = ({ staffRole }: SideBarProps) => {
 
         const nextBadges: Record<string, number> = {}
 
-        if (ordersRes.ok) {
+        if (ordersRes?.ok) {
           const ordersJson = await ordersRes.json()
           const open = Number(ordersJson?.data?.open ?? 0)
           nextBadges["/admin/orders"] = open
@@ -61,7 +63,7 @@ export const SideBar = ({ staffRole }: SideBarProps) => {
           nextBadges["/admin/shipments"] = active
         }
 
-        if (manualPaymentsRes.ok) {
+        if (manualPaymentsRes?.ok) {
           const manualJson = await manualPaymentsRes.json()
           const awaiting = Number(manualJson?.data?.count ?? 0)
           nextBadges["/admin/payments/confirmations"] = awaiting

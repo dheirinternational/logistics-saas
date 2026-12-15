@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { isSuperAdmin } from "@/lib/rbac/permissions"
 import { generateOrderTransactionRef } from "@/lib/generators/generateTrackingNumber"
 
 
@@ -14,7 +15,7 @@ export async function POST(req: Request){
             }), {status: 401})
         }  
 
-        if(session.role !== "admin"){
+        if(!isSuperAdmin(session)){
             return new Response(JSON.stringify({
                 message: "Forbidden"
             }), {status: 403})

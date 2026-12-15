@@ -14,6 +14,7 @@ import {
 } from "./service"
 import { uploadPaymentReceipt } from "./storage"
 import { stripPaystackAttemptSuffix } from "@/lib/paystack/resolvePaymentType"
+import { isSuperAdmin } from "@/lib/rbac/permissions"
 
 export async function createOrderForBankTransfer(params: {
   userId: number
@@ -399,7 +400,7 @@ export async function requireCustomerSession() {
 
 export async function requireAdminSession() {
   const session = await getSession()
-  if (!session || session.role !== "admin") {
+  if (!session || !isSuperAdmin(session)) {
     throw new Error("Forbidden")
   }
   return session

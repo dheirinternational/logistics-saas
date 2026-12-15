@@ -3,6 +3,7 @@ export const revalidate = 0
 
 import { pool } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { hasStaffPermission, isSuperAdmin } from "@/lib/rbac/permissions"
 import {
   deleteShipmentById,
   ShipmentDeleteError,
@@ -32,7 +33,7 @@ export async function DELETE(
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 })
     }
 
-    if (session.role !== "admin") {
+    if (!isSuperAdmin(session)) {
       return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 })
     }
 
@@ -82,7 +83,7 @@ export async function PUT(
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 })
     }
 
-    if (session.role !== "admin") {
+    if (!hasStaffPermission(session, "shipments:manage")) {
       return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 })
     }
 
@@ -209,6 +210,17 @@ export async function PUT(
 
       const resolvedPaidForParam =
         paid_for !== undefined ? (hasConfirmedPayment ? true : Boolean(paid_for)) : null
+      if (
+        resolvedPaidForParam !== null &&
+        resolvedPaidForParam !== Boolean(prev.paid_for) &&
+        !isSuperAdmin(session)
+      ) {
+        await client.query("ROLLBACK")
+        return NextResponse.json(
+          { success: false, message: "Only Super Admin can change shipment payment status" },
+          { status: 403 }
+        )
+      }
       const nextPaidFor =
         resolvedPaidForParam !== null ? resolvedPaidForParam : Boolean(prev.paid_for) || hasConfirmedPayment
       const nextPaymentTime = payment_time || prev.payment_time

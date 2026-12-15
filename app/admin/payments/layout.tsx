@@ -1,10 +1,11 @@
-import type { Metadata } from "next"
-import { ReactNode } from "react"
+import { requireSuperAdminPage } from "@/lib/rbac/serverGuard"
+import type { ReactNode } from "react"
 
-export const metadata: Metadata = {
-  title: "Payment confirmations",
-}
-
-export default function AdminPaymentsLayout({ children }: { children: ReactNode }) {
-  return children
+export default async function AdminPaymentsLayout({
+  children,
+}: {
+  children: ReactNode
+}) {
+  await requireSuperAdminPage()
+  return <>{children}</>
 }

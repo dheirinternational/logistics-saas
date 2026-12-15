@@ -2,6 +2,7 @@ export const runtime = "nodejs"
 
 import { databaseErrorResponse, DatabaseUnavailableError } from "@/lib/db/db"
 import { getSession } from "@/lib/db/session"
+import { hasStaffPermission } from "@/lib/rbac/permissions"
 import { buildMediaLibraryPath } from "@/lib/media/adminMedia"
 import {
   MAX_PRODUCT_MEDIA_FILE_BYTES,
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
     if (!session) {
       return NextResponse.json({ success: false, message: "Unauthorized" }, { status: 401 })
     }
-    if (session.role !== "admin") {
+    if (!hasStaffPermission(session, "media:manage")) {
       return NextResponse.json({ success: false, message: "Forbidden" }, { status: 403 })
     }
 

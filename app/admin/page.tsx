@@ -9,6 +9,7 @@ import Link from "next/link"
 // import RecentShipmentCard from '@/components/admin/RecentShipmentCard'
 // import RevenueSnapshot from '@/components/admin/RevenueSnapshot'
 import { buttonsProps } from '@/components_map_definitions/quickActionsBtns'
+import { isStaffAllowedRoute, resolveStaffSubRole, type StaffSubRole } from '@/lib/rbac/permissions'
 import { NextPage } from 'next'
 import { useEffect, useState } from 'react'
 import { IconChecks, IconLoader2, IconPackage, IconTruck } from "@tabler/icons-react"
@@ -49,6 +50,18 @@ const Page: NextPage = () => {
 
     // Counts
     const [shipmentCounts, setShipmentCounts] = useState<ShipmentCount | null>(null)
+    const [staffRole, setStaffRole] = useState<StaffSubRole | undefined>(undefined)
+
+    useEffect(() => {
+        fetch("/api/auth/me", { credentials: "include", cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (data) {
+                    setStaffRole(resolveStaffSubRole({ role: data.role, staff_role: data.staff_role }))
+                }
+            })
+            .catch(() => {})
+    }, [])
 
     
 
@@ -372,7 +385,9 @@ const Page: NextPage = () => {
           </div>
 
           <div className="portal-home__action-grid portal-home__action-grid--cols-3 admin-dashboard__quick-actions">
-            {buttonsProps.map((button, i) => {
+            {buttonsProps
+              .filter((button) => !staffRole || isStaffAllowedRoute(staffRole, button.link))
+              .map((button, i) => {
               const Icon = button.icon
               return (
                 <Link

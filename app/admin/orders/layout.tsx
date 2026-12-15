@@ -1,5 +1,11 @@
-import { ReactNode } from "react"
+import { requireSuperAdminPage } from "@/lib/rbac/serverGuard"
+import type { ReactNode } from "react"
 
-export default function OrdersLayout({ children }: { children: ReactNode }) {
-    return <div className="h-full max-h-full w-full overflow-y-auto">{children}</div>
+export default async function AdminOrdersLayout({
+  children,
+}: {
+  children: ReactNode
+}) {
+  await requireSuperAdminPage()
+  return <>{children}</>
 }
