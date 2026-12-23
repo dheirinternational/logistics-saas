@@ -20,8 +20,17 @@ interface CustomerDetails extends User {
     full_address?: string
 }
 
+type RoleFilter = "all" | "customer" | "admin" | "staff"
+
 type FilterParams = {
     search: string
+}
+
+const ROLE_FILTER_LABELS: Record<RoleFilter, string> = {
+    all: "All users",
+    customer: "Customers",
+    admin: "Admins",
+    staff: "Staff",
 }
 
 const columnHelper = createColumnHelper<CustomerDetails>()
@@ -30,6 +39,7 @@ const Page: NextPage = () => {
     const [users, setUsers] = useState<CustomerDetails[]>([])
     const [isDataLoading, setIsDataLoading] = useState(true)
     const [error, setError] = useState<string | null>(null)
+    const [roleFilter, setRoleFilter] = useState<RoleFilter>("all")
     const [filterValues, setFilterValues] = useState<FilterParams>({
         search: "",
     })
@@ -60,10 +70,15 @@ const Page: NextPage = () => {
     }, [])
 
     const filteredData = useMemo(() => {
-        const q = filterValues.search.trim().toLowerCase()
-        if (!q) return users
+        const byRole =
+            roleFilter === "all"
+                ? users
+                : users.filter((x) => String(x.role || "").toLowerCase() === roleFilter)
 
-        return users.filter(
+        const q = filterValues.search.trim().toLowerCase()
+        if (!q) return byRole
+
+        return byRole.filter(
             (x) =>
                 x.email?.toLowerCase().includes(q) ||
                 x.code?.toLowerCase().includes(q) ||
@@ -73,7 +88,7 @@ const Page: NextPage = () => {
                 x.city?.toLowerCase().includes(q) ||
                 x.state?.toLowerCase().includes(q)
         )
-    }, [users, filterValues.search])
+    }, [users, roleFilter, filterValues.search])
 
     const stats = useMemo(() => {
         const total = users.length
@@ -99,6 +114,39 @@ const Page: NextPage = () => {
         columnHelper.accessor("phone", {
             header: "Phone",
             cell: ({ getValue }) => getValue() || "-",
+        }),
+        columnHelper.accessor("role", {
+            header: "Role",
+            cell: ({ row }) => {
+                const role = String(row.original.role || "customer").toLowerCase()
+                const staffRole = (row.original as CustomerDetails & { staff_role?: string | null }).staff_role
+                const badgeStyle =
+                    role === "admin"
+                        ? { background: "#eff6ff", color: "#1d4ed8", border: "1px solid #bfdbfe" }
+                        : role === "staff"
+                          ? { background: "#fef3c7", color: "#92400e", border: "1px solid #fde68a" }
+                          : { background: "#f1f5f9", color: "#334155", border: "1px solid #e2e8f0" }
+                const label =
+                    role === "staff" && staffRole
+                        ? `Staff (${staffRole.replace(/_/g, " ")})`
+                        : role.charAt(0).toUpperCase() + role.slice(1)
+                return (
+                    <span
+                        style={{
+                            ...badgeStyle,
+                            display: "inline-block",
+                            padding: "2px 8px",
+                            borderRadius: "999px",
+                            fontSize: "11px",
+                            fontWeight: 600,
+                            whiteSpace: "nowrap",
+                            textTransform: "capitalize",
+                        }}
+                    >
+                        {label}
+                    </span>
+                )
+            },
         }),
         columnHelper.accessor("full_address", {
             header: "Delivery Address",
@@ -176,50 +224,52 @@ const Page: NextPage = () => {
                 </div>
             ) : (
                 <>
-                    <div className="portal-home__stats" role="list" aria-label="Users stats">
-                        <div className="portal-home__stat-card" role="listitem">
-                            <span className="portal-home__stat-card-icon" aria-hidden>
-                                <IconUsers size={22} stroke={1.5} />
-                            </span>
-                            <span className="portal-home__stat-card-body">
-                                <span className="portal-home__stat-card-label">Total</span>
-                                <span className="portal-home__stat-card-value">{stats.total}</span>
-                                <span className="portal-home__stat-card-hint">All accounts</span>
-                            </span>
-                        </div>
-
-                        <div className="portal-home__stat-card" role="listitem">
-                            <span className="portal-home__stat-card-icon" aria-hidden>
-                                <IconUser size={22} stroke={1.5} />
-                            </span>
-                            <span className="portal-home__stat-card-body">
-                                <span className="portal-home__stat-card-label">Customers</span>
-                                <span className="portal-home__stat-card-value">{stats.customers}</span>
-                                <span className="portal-home__stat-card-hint">Portal users</span>
-                            </span>
-                        </div>
-
-                        <div className="portal-home__stat-card" role="listitem">
-                            <span className="portal-home__stat-card-icon" aria-hidden>
-                                <IconUserShield size={22} stroke={1.5} />
-                            </span>
-                            <span className="portal-home__stat-card-body">
-                                <span className="portal-home__stat-card-label">Admins</span>
-                                <span className="portal-home__stat-card-value">{stats.admins}</span>
-                                <span className="portal-home__stat-card-hint">Admin access</span>
-                            </span>
-                        </div>
-
-                        <div className="portal-home__stat-card" role="listitem">
-                            <span className="portal-home__stat-card-icon" aria-hidden>
-                                <IconUsersGroup size={22} stroke={1.5} />
-                            </span>
-                            <span className="portal-home__stat-card-body">
-                                <span className="portal-home__stat-card-label">Staff</span>
-                                <span className="portal-home__stat-card-value">{stats.staff}</span>
-                                <span className="portal-home__stat-card-hint">Team members</span>
-                            </span>
-                        </div>
+                    <div className="portal-home__stats" role="group" aria-label="Filter users by role">
+                        {([
+                            { key: "all" as RoleFilter, label: "Total", value: stats.total, hint: "All accounts", icon: IconUsers },
+                            { key: "customer" as RoleFilter, label: "Customers", value: stats.customers, hint: "Portal users", icon: IconUser },
+                            { key: "admin" as RoleFilter, label: "Admins", value: stats.admins, hint: "Admin access", icon: IconUserShield },
+                            { key: "staff" as RoleFilter, label: "Staff", value: stats.staff, hint: "Team members", icon: IconUsersGroup },
+                        ]).map(({ key, label, value, hint, icon: Icon }) => {
+                            const isActive = roleFilter === key
+                            return (
+                                <button
+                                    key={key}
+                                    type="button"
+                                    className="portal-home__stat-card"
+                                    aria-pressed={isActive}
+                                    onClick={() => setRoleFilter(key)}
+                                    style={{
+                                        cursor: "pointer",
+                                        textAlign: "left",
+                                        width: "100%",
+                                        border: isActive
+                                            ? "1.5px solid var(--color-dheir-blue, #1a5fff)"
+                                            : undefined,
+                                        background: isActive ? "#eff6ff" : undefined,
+                                        boxShadow: isActive
+                                            ? "0 0 0 3px rgba(26, 95, 255, 0.12)"
+                                            : undefined,
+                                        transition: "all 150ms ease",
+                                    }}
+                                >
+                                    <span
+                                        className="portal-home__stat-card-icon"
+                                        aria-hidden
+                                        style={isActive ? { background: "var(--color-dheir-blue, #1a5fff)", color: "#ffffff" } : undefined}
+                                    >
+                                        <Icon size={22} stroke={1.5} />
+                                    </span>
+                                    <span className="portal-home__stat-card-body">
+                                        <span className="portal-home__stat-card-label">{label}</span>
+                                        <span className="portal-home__stat-card-value">{value}</span>
+                                        <span className="portal-home__stat-card-hint">
+                                            {isActive ? "Showing now" : hint}
+                                        </span>
+                                    </span>
+                                </button>
+                            )
+                        })}
                     </div>
 
                     <section className="portal-home__panel" aria-label="User filters">
@@ -227,7 +277,7 @@ const Page: NextPage = () => {
                             <div>
                                 <h2 className="portal-home__section-title">Filters</h2>
                                 <p className="portal-home__section-sub">
-                                    Search by customer code, email, or name.
+                                    Search by customer code, email, or name, or click a card above to filter by role.
                                 </p>
                             </div>
                         </div>
@@ -238,10 +288,23 @@ const Page: NextPage = () => {
                         <div className="portal-home__panel-head">
                             <div>
                                 <h2 id="user-records-heading" className="portal-home__section-title">
-                                    User records
+                                    {ROLE_FILTER_LABELS[roleFilter]} ({filteredData.length})
                                 </h2>
-                                <p className="portal-home__section-sub">A list of all users in the system.</p>
+                                <p className="portal-home__section-sub">
+                                    {roleFilter === "all"
+                                        ? "A list of all users in the system."
+                                        : `Showing ${ROLE_FILTER_LABELS[roleFilter].toLowerCase()} only.`}
+                                </p>
                             </div>
+                            {roleFilter !== "all" ? (
+                                <button
+                                    type="button"
+                                    className="portal-home__btn portal-home__btn--secondary"
+                                    onClick={() => setRoleFilter("all")}
+                                >
+                                    Show all users
+                                </button>
+                            ) : null}
                         </div>
 
                         {error ? (
