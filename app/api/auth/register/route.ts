@@ -3,6 +3,8 @@ import { consumeSignupEmailVerification } from "@/lib/auth/signupVerification"
 import { pool } from "@/lib/db/db"
 import { hashPassword } from "@/lib/db/password"
 import { createSession } from "@/lib/db/session"
+import { ensureLoyaltyTables } from "@/lib/loyalty/loyaltyDb"
+import { resolveReferrerByCode } from "@/lib/loyalty/loyaltyEngine"
 import { NextResponse } from "next/server"
 
 const PASSWORD_LENGTH = 7
@@ -16,6 +18,7 @@ export async function POST(request: Request) {
     const firstName = String(body.first_name || "").trim()
     const lastName = String(body.last_name || "").trim()
     const phone = String(body.phone || "").trim()
+    const rawReferralCode = String(body.referral_code || body.ref || "").trim()
 
     if (!email || !password) {
       return NextResponse.json(
@@ -92,6 +95,25 @@ export async function POST(request: Request) {
       `,
       [user.id, `${firstName}-DHI${String(user.id).padStart(4, "0")}`]
     )
+
+    if (rawReferralCode) {
+      try {
+        await ensureLoyaltyTables()
+        const referrer = await resolveReferrerByCode(rawReferralCode)
+        if (referrer && referrer.userId !== Number(user.id)) {
+          await pool.query(
+            `
+            INSERT INTO customer_referrals (referrer_user_id, referred_user_id, referral_code)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (referred_user_id) DO NOTHING
+            `,
+            [referrer.userId, user.id, referrer.code]
+          )
+        }
+      } catch (refErr) {
+        console.error("Referral attribution failed (non-blocking):", refErr)
+      }
+    }
 
     const { sessionId, expiresAt } = await createSession(user.id, "customer")
 

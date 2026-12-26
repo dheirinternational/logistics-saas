@@ -6,6 +6,7 @@ import {
   IconCalculator,
   IconCash,
   IconCurrencyNaira,
+  IconGift,
   IconLayoutDashboard,
   IconLayoutGrid,
   IconMail,
@@ -90,6 +91,11 @@ export const navLinks: NavLink[] = [
     name: "Payment Summary",
     path: "/admin/payments/summary",
     icon: IconCurrencyNaira,
+  },
+  {
+    name: "Loyalty & Rewards",
+    path: "/admin/loyalty",
+    icon: IconGift,
   },
   {
     name: "Delivery Zones",

@@ -15,13 +15,15 @@ import {
 } from "@tabler/icons-react"
 import Link from "next/link"
 import { CUSTOMER_PORTAL_ENTRY } from "@/lib/portal/customerEntry"
-import { useRouter } from "next/navigation"
-import { ChangeEvent, FormEvent, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { ChangeEvent, FormEvent, Suspense, useState } from "react"
 import { DHEIRLoader } from "@/components/ui/DHEIRLoader"
 import { toast } from "@/lib/ui/toast"
 
-export default function SignupPage() {
+function SignupPageContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const referralCode = (searchParams.get("ref") || "").trim()
   const [isPasswordVisible, setIsPasswordVisible] = useState(false)
   const [isCreatingAccount, setIsCreatingAccount] = useState(false)
   const [isEmailVerified, setIsEmailVerified] = useState(false)
@@ -79,6 +81,7 @@ export default function SignupPage() {
           first_name: credentials.first_name.trim(),
           last_name: credentials.last_name.trim(),
           phone: credentials.phone.trim(),
+          ...(referralCode ? { referral_code: referralCode } : {}),
         }),
       })
       const result = await res.json()
@@ -145,6 +148,22 @@ export default function SignupPage() {
       </BlurReveal>
 
       <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
+        {referralCode ? (
+          <div
+            style={{
+              padding: "10px 12px",
+              borderRadius: "10px",
+              background: "#eff6ff",
+              border: "1px solid #bfdbfe",
+              color: "#1e40af",
+              fontSize: "13px",
+              fontWeight: 600,
+            }}
+          >
+            Invited via referral code:{" "}
+            <span style={{ fontFamily: "monospace" }}>{referralCode}</span>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <BlurReveal immediate delay={80}>
             <AuthField
@@ -294,5 +313,13 @@ export default function SignupPage() {
         onVerified={handleVerified}
       />
     </AuthPageShell>
+  )
+}
+
+export default function SignupPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignupPageContent />
+    </Suspense>
   )
 }

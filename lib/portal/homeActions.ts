@@ -2,6 +2,7 @@ import type { TablerIcon } from "@tabler/icons-react"
 import {
   IconBox,
   IconCreditCard,
+  IconGift,
   IconInbox,
   IconPackage,
   IconPackageImport,
@@ -112,5 +113,12 @@ export const PORTAL_HOME_QUICK_ACTIONS: PortalHomeAction[] = [
     description: "Marketplace purchases",
     href: "/customer/orders",
     icon: IconShoppingBag,
+  },
+  {
+    id: "loyalty",
+    label: "Loyalty & referrals",
+    description: "Earn ₦5,000+ per referral",
+    href: "/customer/loyalty",
+    icon: IconGift,
   },
 ]

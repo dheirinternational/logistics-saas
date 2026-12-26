@@ -1,6 +1,7 @@
 import type { TablerIcon } from "@tabler/icons-react"
 import {
   IconCalculator,
+  IconGift,
   IconMail,
   IconMapPin,
   IconMessageDots,
@@ -10,7 +11,7 @@ import {
   IconUser,
 } from "@tabler/icons-react"
 
-export type PortalNavId = "home" | "warehouse" | "packages" | "quote" | "shop" | "account" | "procurement" | "inbox" | "chat"
+export type PortalNavId = "home" | "warehouse" | "packages" | "quote" | "loyalty" | "shop" | "account" | "procurement" | "inbox" | "chat"
 
 export type PortalNavItem = {
   id: PortalNavId
@@ -36,6 +37,7 @@ export const PORTAL_NAV_ITEMS: PortalNavItem[] = [
   },
   { id: "procurement", label: "Procurement", href: "/customer/procurement", icon: IconClipboardList },
   { id: "quote", label: "Quote", href: "/customer/estimate", icon: IconCalculator },
+  { id: "loyalty", label: "Rewards & Referrals", href: "/customer/loyalty", icon: IconGift },
   { id: "inbox", label: "Inbox", href: "/customer/inbox", icon: IconMail },
   { id: "chat", label: "Chat with Admin", href: "/customer/chat", icon: IconMessageDots },
   { id: "account", label: "Account", href: "/customer/profile", icon: IconUser },
@@ -98,6 +100,10 @@ export function resolvePortalNavId(pathname: string): PortalNavId {
 
   if (pathname.startsWith("/customer/estimate")) {
     return "quote"
+  }
+
+  if (pathname.startsWith("/customer/loyalty")) {
+    return "loyalty"
   }
 
   if (pathname.startsWith("/customer/procurement")) {
