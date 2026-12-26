@@ -31,6 +31,7 @@ export async function GET(){
                 u.last_name, 
                 u.phone, 
                 u.role, 
+                u.staff_role,
                 u.created_at, 
                 c.code,
                 a.street,
