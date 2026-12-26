@@ -1,4 +1,5 @@
 import { sendSignupOtp } from "@/lib/auth/otpSignup"
+import { validateSignupEmail } from "@/lib/auth/signupValidation"
 import { NextRequest, NextResponse } from "next/server"
 
 export async function POST(req: NextRequest) {
@@ -9,6 +10,14 @@ export async function POST(req: NextRequest) {
     if (!email || typeof email !== "string") {
       return NextResponse.json(
         { success: false, message: "Email is required" },
+        { status: 400 }
+      )
+    }
+
+    const emailError = validateSignupEmail(email)
+    if (emailError) {
+      return NextResponse.json(
+        { success: false, message: emailError },
         { status: 400 }
       )
     }

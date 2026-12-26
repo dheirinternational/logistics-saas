@@ -1,4 +1,4 @@
-import { isValidEmail, normalizeEmail } from "@/lib/auth/email"
+import { validateSignupFields } from "@/lib/auth/signupValidation"
 import { consumeSignupEmailVerification } from "@/lib/auth/signupVerification"
 import { pool } from "@/lib/db/db"
 import { hashPassword } from "@/lib/db/password"
@@ -7,49 +7,37 @@ import { ensureLoyaltyTables } from "@/lib/loyalty/loyaltyDb"
 import { resolveReferrerByCode } from "@/lib/loyalty/loyaltyEngine"
 import { NextResponse } from "next/server"
 
-const PASSWORD_LENGTH = 7
-
 export async function POST(request: Request) {
   try {
     const body = await request.json()
 
-    const email = normalizeEmail(String(body.email || ""))
-    const password = String(body.password || "")
-    const firstName = String(body.first_name || "").trim()
-    const lastName = String(body.last_name || "").trim()
-    const phone = String(body.phone || "").trim()
-    const rawReferralCode = String(body.referral_code || body.ref || "").trim()
+    const validation = validateSignupFields({
+      email: body.email,
+      password: body.password,
+      first_name: body.first_name,
+      last_name: body.last_name,
+      phone: body.phone,
+    })
 
-    if (!email || !password) {
-      return NextResponse.json(
-        { success: false, message: "Email and password are required" },
-        { status: 400 }
-      )
-    }
-
-    if (!isValidEmail(email)) {
-      return NextResponse.json(
-        { success: false, message: "Enter a valid email address" },
-        { status: 400 }
-      )
-    }
-
-    if (password.length < PASSWORD_LENGTH) {
+    if (!validation.valid || !validation.normalized) {
       return NextResponse.json(
         {
           success: false,
-          message: `Password must be at least ${PASSWORD_LENGTH} characters long`,
+          field: validation.field,
+          message: validation.message ?? "Check your signup details and try again",
         },
         { status: 400 }
       )
     }
 
-    if (!firstName || !lastName || !phone) {
-      return NextResponse.json(
-        { success: false, message: "First name, last name, and phone are required" },
-        { status: 400 }
-      )
-    }
+    const {
+      email,
+      password,
+      first_name: firstName,
+      last_name: lastName,
+      phone,
+    } = validation.normalized
+    const rawReferralCode = String(body.referral_code || body.ref || "").trim()
 
     const verified = await consumeSignupEmailVerification(email)
     if (!verified) {

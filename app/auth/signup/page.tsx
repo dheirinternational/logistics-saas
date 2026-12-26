@@ -15,6 +15,7 @@ import {
 } from "@tabler/icons-react"
 import Link from "next/link"
 import { CUSTOMER_PORTAL_ENTRY } from "@/lib/portal/customerEntry"
+import { validateSignupFields } from "@/lib/auth/signupValidation"
 import { useRouter, useSearchParams } from "next/navigation"
 import { ChangeEvent, FormEvent, Suspense, useState } from "react"
 import { DHEIRLoader } from "@/components/ui/DHEIRLoader"
@@ -50,20 +51,9 @@ function SignupPageContent() {
   }
 
   const validateSignupForm = (): boolean => {
-    if (!credentials.first_name.trim() || !credentials.last_name.trim()) {
-      toast.error("Enter your first and last name")
-      return false
-    }
-    if (!credentials.email.trim() || !credentials.email.includes("@")) {
-      toast.error("Enter a valid email address")
-      return false
-    }
-    if (!credentials.phone.trim()) {
-      toast.error("Enter your phone number")
-      return false
-    }
-    if (credentials.password.length < 7) {
-      toast.error("Password must be at least 7 characters")
+    const result = validateSignupFields(credentials)
+    if (!result.valid) {
+      toast.error(result.message ?? "Check your details and try again")
       return false
     }
     return true
@@ -78,8 +68,8 @@ function SignupPageContent() {
         body: JSON.stringify({
           email: credentials.email.trim().toLowerCase(),
           password: credentials.password,
-          first_name: credentials.first_name.trim(),
-          last_name: credentials.last_name.trim(),
+          first_name: credentials.first_name.trim().replace(/\s+/g, " "),
+          last_name: credentials.last_name.trim().replace(/\s+/g, " "),
           phone: credentials.phone.trim(),
           ...(referralCode ? { referral_code: referralCode } : {}),
         }),
